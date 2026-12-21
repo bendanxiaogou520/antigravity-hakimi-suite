@@ -1,0 +1,57 @@
+{
+  "id": "hakimi-starlight-dark",
+  "label": "Hakimi Starlight",
+  "mode": "dark",
+  "seeds": {
+    "background": "#0F111E",
+    "foreground": "#EAE8F8",
+    "primary": "#818CF8",
+    "primaryForeground": "#0F111E",
+    "codeForeground": "#C4B5FD",
+    "sidebar": "#141729",
+    "card": "#191D33",
+    "homeGlow": "#818CF82E",
+    "border": "#8B7CF626",
+    "cardBorder": "#8B7CF633",
+    "link": "#93C5FD",
+    "success": "#34D399",
+    "warning": "#FBBF24",
+    "error": "#FB7185",
+    "sidebarStrong": "#171B30",
+    "cardStrong": "#1E233D",
+    "borderStrong": "#8B7CF64D",
+    "cardBorderStrong": "#8B7CF659"
+  },
+  "syntax": {
+    "comment": "#787C9E",
+    "punctuation": "#A5A8C8",
+    "property": "#7DD3FC",
+    "deleted": "#FB7185",
+    "inserted": "#5EEAD4",
+    "tag": "#F472B6",
+    "constant": "#FDE047",
+    "number": "#F472B6",
+    "string": "#5EEAD4",
+    "attrName": "#C084FC",
+    "builtin": "#93C5FD",
+    "operator": "#A5B4FC",
+    "variable": "#EAE8F8",
+    "attrValue": "#5EEAD4",
+    "keyword": "#C084FC",
+    "function": "#7DD3FC",
+    "className": "#A78BFA",
+    "regex": "#FBBF24"
+  },
+  "wallpapers": {
+    "home": {
+      "src": "assets/bg-dark.webp",
+      "rendering": "auto",
+      "opacity": 0.95
+    },
+    "chat": {
+      "src": "assets/bg-dark.webp",
+      "rendering": "auto",
+      "opacity": 0.85
+    }
+  }
+}

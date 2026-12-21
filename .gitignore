@@ -1,0 +1,5 @@
+pet/state.json
+pet/state.json.tmp
+pet/config.txt
+pet/error.log
+*.zip
