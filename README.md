@@ -1,50 +1,56 @@
-# Antigravity Hakimi Suite (`v1.0.0`)
+<div align="center">
+  <img src="./docs/logo.png" alt="antigravity-hakimi-suite logo" width="108" height="108" />
+  <h1>antigravity-hakimi-suite</h1>
+  <p><b>Dual-skin native Windows desktop pet &amp; Starlight dual-mode theme for Antigravity</b></p>
+  <p>5.5-head anime &amp; 2.3-head chibi hot-switch · Physics drag/pat · Smart dual-runway · Zero-token status hook</p>
 
-**哈基米（Gemini 娘）反重力全家桶** — 双形态原生 Windows 互动桌宠 + **Hakimi Starlight** 浅/深双模式 `/theme` 主题插件 + 零 Token 实时状态气泡联动。
+  <p>
+    <a href="https://github.com/bendanxiaogou520/antigravity-hakimi-suite/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/bendanxiaogou520/antigravity-hakimi-suite/ci.yml?style=flat-square&logo=githubactions&logoColor=white&label=CI" alt="CI Status" /></a>
+    <a href="https://github.com/bendanxiaogou520/antigravity-hakimi-suite/releases/latest"><img src="https://img.shields.io/github/v/release/bendanxiaogou520/antigravity-hakimi-suite?style=flat-square&color=8B5CF6&label=Release" alt="Latest Release" /></a>
+    <a href="https://github.com/bendanxiaogou520/antigravity-hakimi-suite/stargazers"><img src="https://img.shields.io/github/stars/bendanxiaogou520/antigravity-hakimi-suite?style=flat-square&logo=github" alt="GitHub Stars" /></a>
+    <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-007AFF?style=flat-square" alt="MIT License" /></a>
+    <img src="https://img.shields.io/badge/Platform-Windows%2010%2F11-0078D4?style=flat-square&logo=windows&logoColor=white" alt="Windows" />
+    <img src="https://img.shields.io/badge/Dependencies-Zero-34C759?style=flat-square" alt="Zero Dependencies" />
+  </p>
 
-A lightweight, zero-dependency Windows desktop pet (**5.5-head anime** & **2.3-head chibi** instant hot-switch) paired with the **Hakimi Starlight** Light/Dark native theme plugin for **Google Antigravity App v2.42.0+**.
+  <p>English | <a href="./README.zh-CN.md">简体中文</a></p>
+</div>
 
-![Antigravity Hakimi Suite Preview](docs/preview.png)
-
----
-
-## Highlights / 核心亮点
-
-### 1. Native Dual-Skin Desktop Pet (`pet/HakimiPet.cs`)
-- **Zero-bloat native Win32/WinForms overlay** (~40 KB compiled `.exe` via built-in `.NET Framework 4.x csc.exe` — no Electron, no Visual Studio required).
-- **Two crisp HD skins — instant hot-switch** (double-click the tray icon or right-click menu):
-  - **Tall Anime (`assets/tall/`, default `195px`)**: 5.5-head slender silhouette with 3-frame agile run + arms-crossed smirk / cheek-point / seated smile.
-  - **Chibi (`assets/chibi/`, default `145px`)**: 2.3-head cute chibi catgirl with 3-frame run + wink wave / seated smile / curled nap with floating `z` bubbles.
-- **Real desktop pet physics & interactions** (transparent pixels stay 100% click-through):
-  - **Left-click**: Headpat with floating heart particles and tsundere speech bubbles.
-  - **Drag & release**: Full-screen dragging with speed-reactive pendulum tilt, realistic gravity drop onto the active runway, and **screen-edge peeking** when dropped against monitor borders.
-  - **Right-click directly on Hakimi** (or the tray icon) to open the full menu.
-- **Smart Dual-Runway + Fullscreen Auto-Hide**:
-  - Walks across the **Antigravity chat composer** while Antigravity is focused, then gracefully drops down to patrol above the **Windows taskbar** when you switch to other apps/desktop. Automatically hides during fullscreen games or videos.
-- **Zero-Token Antigravity Status Bubbles** (`pet/pet_hook.py`):
-  - Lightweight `hooks.json` bridge (`PreToolUse` / `Stop`) shows what your agent is doing in cute frosted speech bubbles with zero LLM token cost.
-- **Extras**:
-  - Privacy-safe **typing rhythm bounce** (tracks millisecond timestamps only — **never** reads or logs key codes/content).
-  - Optional **30-min tsundere break/water reminder** bubbles.
-  - Optional **Click-through focus mode** to prevent accidental drags while working.
-  - Built-in **autostart**, live **scale (±15%)**, **X/Y nudge**, and hot-pluggable custom **`drag.png` / `pet.png`** drop-in support.
-
-### 2. Hakimi Starlight Dual-Mode Theme (`theme/`)
-- Clean **Light** (`#F7F6FC` lavender-cloud watercolor border) & **Dark** (`#0F111E` midnight nebula border) presets under the shared name **`Hakimi Starlight`**.
-- High-contrast center reading area with eye-friendly Gemini indigo/violet Prism syntax highlighting — zero clutter behind your prose or code blocks.
+<p align="center">
+  <img src="./docs/preview.png" alt="Hakimi Starlight Theme & Dual-Skin Pet Preview" width="100%" />
+</p>
 
 ---
 
-## Quick Install (Windows 10 / 11) / 一键安装
+## Why `antigravity-hakimi-suite`?
 
-### Option A — Download Release ZIP (Recommended / 推荐零编程直装)
-1. Download `antigravity-hakimi-suite-v1.0.0-win-x64.zip` from **[Releases](https://github.com/bendanxiaogou520/antigravity-hakimi-suite/releases/latest)** and extract it anywhere.
-2. Right-click **`install.ps1`** → **Run with PowerShell** (or run in PowerShell):
+| Experience | Static `/theme` Wallpaper | With `antigravity-hakimi-suite` |
+| :--- | :--- | :--- |
+| **Desktop presence** | Stuck behind chat text; stretches or crops on tall windows | True topmost `UpdateLayeredWindow` overlay (`~40 KB` native `.exe`), transparent pixels click-through |
+| **Two styles anytime** | Locked to one static sprite | Instant hot-switch between **5.5-head Tall Anime** and **2.3-head Chibi** (double-click tray icon) |
+| **Playful physics** | Zero interaction | Headpats with hearts, full-screen drag with pendulum tilt, gravity drop, and screen-edge peeking |
+| **Agent awareness** | Blind to what the AI is doing | Zero-token `hooks.json` bridge displays frosted tsundere status bubbles on `PreToolUse` / `Stop` |
+| **Legible workspace** | Heavy center backgrounds hurt code readability | **Hakimi Starlight** Light & Dark watercolor/nebula borders keep center prose & code crystal clear |
+
+## How It Works
+
+```mermaid
+flowchart LR
+  A["Antigravity Focused"] --> B["Patrol Above Composer<br/>(5.5-head / 2.3-head)"]
+  C["Other App / Desktop"] --> D["Drop to Taskbar Runway<br/>(Fullscreen Auto-Hide)"]
+  E["PreToolUse / Stop Hook"] --> F["pet_hook.py (Zero Token)<br/>state.json"] --> G["Frosted Tsundere Bubble"]
+  H["Click / Drag / Type"] --> I["Headpat Hearts · Gravity Drop<br/>Edge Peek · Rhythm Bounce"]
+```
+
+## Quick Start (One-Command Install)
+
+### Option A — Prebuilt Release ZIP (Recommended)
+1. Download `antigravity-hakimi-suite-v1.0.0-win-x64.zip` from **[Releases](https://github.com/bendanxiaogou520/antigravity-hakimi-suite/releases/latest)** and extract it.
+2. Run PowerShell in the extracted folder:
    ```powershell
    powershell -ExecutionPolicy Bypass -File .\install.ps1
    ```
-3. In Antigravity, open **Settings → Appearance → Preset** and select **`Hakimi Starlight`**.
-4. Hakimi launches automatically (and adds a `HakimiPet` shortcut on your Desktop). Double-click the tray icon anytime to switch between **Tall Anime** and **Chibi**!
+3. In Antigravity, open **Settings → Appearance → Preset** and choose **`Hakimi Starlight`**.
 
 ### Option B — Clone from Source
 ```powershell
@@ -52,25 +58,52 @@ git clone https://github.com/bendanxiaogou520/antigravity-hakimi-suite.git
 cd antigravity-hakimi-suite
 powershell -ExecutionPolicy Bypass -File .\install.ps1
 ```
-*(If no prebuilt `.exe` is present, `install.ps1` automatically compiles `HakimiPet.cs` using Windows' built-in `csc.exe`.)*
+*(No Visual Studio needed — `install.ps1` compiles `HakimiPet.cs` automatically using Windows' built-in `.NET Framework 4.x csc.exe` when no prebuilt `.exe` is present.)*
 
----
+<details>
+<summary><b>Controls, Custom Sprites &amp; Uninstall</b></summary>
 
-## Uninstall / 一键卸载
+- **Double-click tray icon**: Hot-switch between **5.5-head Tall Anime** (`195px`) and **2.3-head Chibi** (`145px`).
+- **Right-click Hakimi directly (or tray icon)**: Switch patrol mode (`SmartDual` / `TaskbarOnly` / `AntigravityOnly`), resize (`±15%`), nudge `X/Y`, toggle click-through focus mode, typing rhythm bounce, break reminders, autostart, or pause.
+- **Drop-in custom sprites**: Place optional transparent PNGs named `drag.png` (lifted) and `pet.png` (headpat) inside `%LOCALAPPDATA%\HakimiPet\assets\tall\` or `assets\chibi\` and restart — detected automatically!
+- **Uninstall cleanly**:
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File .\uninstall.ps1
+  ```
 
-```powershell
-powershell -ExecutionPolicy Bypass -File .\uninstall.ps1
+</details>
+
+## Directory Structure
+
+```text
+antigravity-hakimi-suite/
+├── docs/
+│   ├── logo.png                 # Circular glowing avatar logo
+│   └── preview.png              # Dual-mode theme + dual-skin showcase banner
+├── pet/
+│   ├── HakimiPet.cs             # Native C# Win32 layered pet (zero external deps)
+│   ├── pet_hook.py              # Zero-token Antigravity PreToolUse/Stop bridge
+│   └── assets/
+│       ├── tall/                # 5.5-head anime sprites (6 HD transparent PNGs)
+│       └── chibi/               # 2.3-head chibi sprites (6 HD transparent PNGs)
+├── theme/
+│   ├── plugin.json              # Antigravity /theme plugin manifest
+│   ├── assets/                  # Light watercolor & Dark midnight nebula WebPs
+│   └── themes/                  # Light & Dark color/syntax presets
+├── install.ps1 / uninstall.ps1  # One-command installer & clean uninstaller
+└── .github/workflows/ci.yml     # Automated Windows csc.exe compile & asset checks
 ```
-Stops `HakimiPet`, removes the autostart registry key, cleanly removes only `hakimi-pet-bridge` from `hooks.json` (preserving all your other hooks), and deletes installed files & Desktop shortcut.
 
----
+## FAQ
 
-## Roadmap & Custom Sprites
-- Drop optional transparent PNGs named `drag.png` (dangling while lifted) and `pet.png` (shy headpat) into `%LOCALAPPDATA%\HakimiPet\assets\tall\` or `assets\chibi\` and restart — HakimiPet detects and uses them automatically!
-- `v1.1.0` planned: dedicated `drag.png` and `pet.png` frames for both skins.
+- **Does typing rhythm bounce log what I type?** Never. The low-level keyboard hook records millisecond timestamps only in a 1-second sliding window to measure cadence — it never reads key codes or characters.
+- **Will it block clicks or get in the way during games?** Transparent pixels are naturally click-through; fullscreen games and videos trigger automatic hiding; you can also toggle **Click-through focus mode** anytime.
+- **What's planned for `v1.1.0`?** Dedicated `drag.png` (lifted dangling) and `pet.png` (shy headpat) frames for both skins.
 
 ## Companion Project
-Looking for anti-amnesia memory guard, notification sounds, auto conversation title, and silent Git backup hooks for Antigravity? Check out **[antigravity-kit](https://github.com/bendanxiaogou520/antigravity-kit)**.
 
-## License
-MIT License — see [LICENSE](LICENSE).
+- **[antigravity-kit](https://github.com/bendanxiaogou520/antigravity-kit)** — Anti-amnesia memory guard, post-compaction context rehydration hook, audio notifications, UTF-8 title helper, and silent Git backup.
+
+## Contributing & License
+
+Issues and PRs are welcome — see [CONTRIBUTING.md](./CONTRIBUTING.md). Licensed under the [MIT License](./LICENSE).

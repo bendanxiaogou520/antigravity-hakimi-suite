@@ -1,0 +1,56 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  validate:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Compile HakimiPet.cs with built-in csc.exe
+        shell: pwsh
+        run: |
+          $csc = "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+          & $csc /nologo /target:winexe /optimize+ /out:"$env:TEMP\HakimiPet_CI.exe" /r:System.Drawing.dll /r:System.Windows.Forms.dll "pet\HakimiPet.cs"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Write-Host "Compile OK:" (Get-Item "$env:TEMP\HakimiPet_CI.exe").Length "bytes"
+
+      - name: Validate Python hook syntax, theme JSONs, and sprite assets
+        shell: pwsh
+        run: |
+          python -m py_compile pet/pet_hook.py
+          @'
+          import json
+          from pathlib import Path
+
+          theme_root = Path("theme")
+          manifest = json.loads((theme_root / "plugin.json").read_text(encoding="utf-8"))
+          assert manifest.get("name") == "hakimi-starlight"
+
+          for fn in ("hakimi-starlight-light.json", "hakimi-starlight-dark.json"):
+              data = json.loads((theme_root / "themes" / fn).read_text(encoding="utf-8"))
+              assert data.get("label") == "Hakimi Starlight"
+              for surf, cfg in data["wallpapers"].items():
+                  asset = theme_root / cfg["src"]
+                  assert asset.is_file() and asset.stat().st_size > 0, f"Missing {asset}"
+
+          tall_req = ["run_1.png", "run_2.png", "run_3.png", "idle_arms.png", "idle_point.png", "idle_sit.png"]
+          chibi_req = ["run_1.png", "run_2.png", "run_3.png", "idle_wave.png", "idle_sit.png", "idle_sleep.png"]
+          for fn in tall_req:
+              assert (Path("pet/assets/tall") / fn).is_file(), f"Missing tall/{fn}"
+          for fn in chibi_req:
+              assert (Path("pet/assets/chibi") / fn).is_file(), f"Missing chibi/{fn}"
+
+          print("All theme JSONs, hook syntax, and 12 dual-skin sprite PNGs validated OK.")
+          '@ | python -
