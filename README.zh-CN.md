@@ -45,7 +45,7 @@ flowchart LR
 ## 一键安装（Windows 10 / 11）
 
 ### 方式一：下载成品包直装（推荐）
-1. 前往 **[Releases](https://github.com/bendanxiaogou520/antigravity-hakimi-suite/releases/latest)** 下载 `antigravity-hakimi-suite-v1.0.0-win-x64.zip` 并解压。
+1. 前往 **[Releases](https://github.com/bendanxiaogou520/antigravity-hakimi-suite/releases/latest)** 下载 `antigravity-hakimi-suite-v1.1.0-win-x64.zip` 并解压。
 2. 在解压目录运行：
    ```powershell
    powershell -ExecutionPolicy Bypass -File .\install.ps1
@@ -78,7 +78,7 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1
 
 - **打字节奏互动会记录键盘内容吗？** 绝对不会。低级键盘钩子仅记录毫秒时间戳用于计算 1 秒内的敲击频率，绝不读取或保存任何按键内容。
 - **玩全屏游戏或看视频时会挡画面吗？** 不会，检测到全屏窗口自动隐藏；平时也可以在右键菜单开启「专注穿透模式（防误触）」。
-- **`v1.1.0` 计划更新什么？** 补齐双形态专属 `drag.png`（被拎起晃荡）和 `pet.png`（摸头害羞）高清动作帧。
+- **`v1.1.0` 更新了什么？** 双形态已正式内置专属 **`drag.png`**（被拎起鼓嘴悬空晃荡）和 **`pet.png`**（摸头害羞闭眼享受）高清动作帧！
 
 ## 姊妹项目推荐
 

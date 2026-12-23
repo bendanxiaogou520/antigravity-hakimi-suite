@@ -45,7 +45,7 @@ flowchart LR
 ## Quick Start (One-Command Install)
 
 ### Option A — Prebuilt Release ZIP (Recommended)
-1. Download `antigravity-hakimi-suite-v1.0.0-win-x64.zip` from **[Releases](https://github.com/bendanxiaogou520/antigravity-hakimi-suite/releases/latest)** and extract it.
+1. Download `antigravity-hakimi-suite-v1.1.0-win-x64.zip` from **[Releases](https://github.com/bendanxiaogou520/antigravity-hakimi-suite/releases/latest)** and extract it.
 2. Run PowerShell in the extracted folder:
    ```powershell
    powershell -ExecutionPolicy Bypass -File .\install.ps1
@@ -84,8 +84,8 @@ antigravity-hakimi-suite/
 │   ├── HakimiPet.cs             # Native C# Win32 layered pet (zero external deps)
 │   ├── pet_hook.py              # Zero-token Antigravity PreToolUse/Stop bridge
 │   └── assets/
-│       ├── tall/                # 5.5-head anime sprites (6 HD transparent PNGs)
-│       └── chibi/               # 2.3-head chibi sprites (6 HD transparent PNGs)
+│       ├── tall/                # 5.5-head anime sprites (8 HD transparent PNGs incl. drag & pet)
+│       └── chibi/               # 2.3-head chibi sprites (8 HD transparent PNGs incl. drag & pet)
 ├── theme/
 │   ├── plugin.json              # Antigravity /theme plugin manifest
 │   ├── assets/                  # Light watercolor & Dark midnight nebula WebPs
@@ -98,7 +98,7 @@ antigravity-hakimi-suite/
 
 - **Does typing rhythm bounce log what I type?** Never. The low-level keyboard hook records millisecond timestamps only in a 1-second sliding window to measure cadence — it never reads key codes or characters.
 - **Will it block clicks or get in the way during games?** Transparent pixels are naturally click-through; fullscreen games and videos trigger automatic hiding; you can also toggle **Click-through focus mode** anytime.
-- **What's planned for `v1.1.0`?** Dedicated `drag.png` (lifted dangling) and `pet.png` (shy headpat) frames for both skins.
+- **What's new in `v1.1.0`?** Both skins now include dedicated HD **`drag.png`** (pouting/kicking while lifted) and **`pet.png`** (shy smiling headpat reaction) sprites!
 
 ## Companion Project
 
