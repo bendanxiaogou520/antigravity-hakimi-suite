@@ -214,6 +214,14 @@ namespace HakimiPet
         Chibi  // 2.3-head cute chibi catgirl (145px base height)
     }
 
+    enum ArtStyle
+    {
+        Pixel,    // 32-bit crisp sel-out pixel art
+        Cel,      // Hand-inked Japanese cel-shading (VPet style)
+        Sketch,   // Warm colored-pencil & watercolor journal sticker
+        Original  // Original HD illustration
+    }
+
     enum PatrolMode
     {
         SmartDual,       // Antigravity composer when focused, Windows taskbar otherwise
@@ -329,6 +337,10 @@ namespace HakimiPet
         private ContextMenuStrip _menu;
         private ToolStripMenuItem _menuSkinTall;
         private ToolStripMenuItem _menuSkinChibi;
+        private ToolStripMenuItem _menuStylePixel;
+        private ToolStripMenuItem _menuStyleCel;
+        private ToolStripMenuItem _menuStyleSketch;
+        private ToolStripMenuItem _menuStyleOriginal;
         private ToolStripMenuItem _menuModeDual;
         private ToolStripMenuItem _menuModeTaskbar;
         private ToolStripMenuItem _menuModeAgy;
@@ -353,6 +365,7 @@ namespace HakimiPet
 
         // Config
         private PetSkin _skin = PetSkin.Tall;
+        private ArtStyle _artStyle = ArtStyle.Pixel;
         private PatrolMode _patrolMode = PatrolMode.SmartDual;
         private int _offsetX = 0;
         private int _offsetY = 0;
@@ -676,6 +689,13 @@ namespace HakimiPet
                     bool bv;
                     if (k == "skin")
                         _skin = string.Equals(v, "Chibi", StringComparison.OrdinalIgnoreCase) ? PetSkin.Chibi : PetSkin.Tall;
+                    else if (k == "artStyle")
+                    {
+                        if (string.Equals(v, "Cel", StringComparison.OrdinalIgnoreCase)) _artStyle = ArtStyle.Cel;
+                        else if (string.Equals(v, "Sketch", StringComparison.OrdinalIgnoreCase)) _artStyle = ArtStyle.Sketch;
+                        else if (string.Equals(v, "Original", StringComparison.OrdinalIgnoreCase)) _artStyle = ArtStyle.Original;
+                        else _artStyle = ArtStyle.Pixel;
+                    }
                     else if (k == "patrolMode")
                     {
                         if (string.Equals(v, "TaskbarOnly", StringComparison.OrdinalIgnoreCase)) _patrolMode = PatrolMode.TaskbarOnly;
@@ -701,6 +721,7 @@ namespace HakimiPet
             {
                 File.WriteAllLines(_configPath, new string[] {
                     "skin=" + _skin,
+                    "artStyle=" + _artStyle,
                     "patrolMode=" + _patrolMode,
                     "offsetX=" + _offsetX,
                     "offsetY=" + _offsetY,
@@ -778,20 +799,32 @@ namespace HakimiPet
             }
         }
 
-        private SkinPack LoadSkinPack(string dir, float baseH, string idleA, string idleB, string idleC,
+        private string ResolveSpritePath(string dir, string fallbackDir, string fileName)
+        {
+            string primary = Path.Combine(dir, fileName);
+            if (File.Exists(primary)) return primary;
+            if (!string.IsNullOrEmpty(fallbackDir))
+            {
+                string fb = Path.Combine(fallbackDir, fileName);
+                if (File.Exists(fb)) return fb;
+            }
+            return primary;
+        }
+
+        private SkinPack LoadSkinPack(string dir, string fallbackDir, float baseH, string idleA, string idleB, string idleC,
             bool useBForPet, float iconCrop, float iconTop)
         {
             SkinPack pack = new SkinPack();
             pack.BaseLogicalHeight = baseH;
-            pack.RunRight[0] = LoadBitmapCopy(Path.Combine(dir, "run_1.png"), out pack.RunLeft[0]);
-            pack.RunRight[1] = LoadBitmapCopy(Path.Combine(dir, "run_2.png"), out pack.RunLeft[1]);
-            pack.RunRight[2] = LoadBitmapCopy(Path.Combine(dir, "run_3.png"), out pack.RunLeft[2]);
-            pack.IdleARight = LoadBitmapCopy(Path.Combine(dir, idleA), out pack.IdleALeft);
-            pack.IdleBRight = LoadBitmapCopy(Path.Combine(dir, idleB), out pack.IdleBLeft);
-            pack.IdleCRight = LoadBitmapCopy(Path.Combine(dir, idleC), out pack.IdleCLeft);
+            pack.RunRight[0] = LoadBitmapCopy(ResolveSpritePath(dir, fallbackDir, "run_1.png"), out pack.RunLeft[0]);
+            pack.RunRight[1] = LoadBitmapCopy(ResolveSpritePath(dir, fallbackDir, "run_2.png"), out pack.RunLeft[1]);
+            pack.RunRight[2] = LoadBitmapCopy(ResolveSpritePath(dir, fallbackDir, "run_3.png"), out pack.RunLeft[2]);
+            pack.IdleARight = LoadBitmapCopy(ResolveSpritePath(dir, fallbackDir, idleA), out pack.IdleALeft);
+            pack.IdleBRight = LoadBitmapCopy(ResolveSpritePath(dir, fallbackDir, idleB), out pack.IdleBLeft);
+            pack.IdleCRight = LoadBitmapCopy(ResolveSpritePath(dir, fallbackDir, idleC), out pack.IdleCLeft);
 
             // Hot-pluggable optional drag.png & pet.png (auto-detected when dropped into folder!)
-            string dragPath = Path.Combine(dir, "drag.png");
+            string dragPath = ResolveSpritePath(dir, fallbackDir, "drag.png");
             if (File.Exists(dragPath))
             {
                 pack.DragRight = LoadBitmapCopy(dragPath, out pack.DragLeft);
@@ -804,7 +837,7 @@ namespace HakimiPet
                 pack.OwnsDrag = false;
             }
 
-            string petPath = Path.Combine(dir, "pet.png");
+            string petPath = ResolveSpritePath(dir, fallbackDir, "pet.png");
             if (File.Exists(petPath))
             {
                 pack.PetRight = LoadBitmapCopy(petPath, out pack.PetLeft);
@@ -821,19 +854,80 @@ namespace HakimiPet
             return pack;
         }
 
-        private void LoadSkins()
+        private string GetStyleFolderName(ArtStyle style)
+        {
+            switch (style)
+            {
+                case ArtStyle.Pixel: return "pixel";
+                case ArtStyle.Cel: return "cel";
+                case ArtStyle.Sketch: return "sketch";
+                default: return "";
+            }
+        }
+
+        private void BuildSkinPacksForStyle(ArtStyle style, out SkinPack tallOut, out SkinPack chibiOut)
         {
             string assetsDir = Path.Combine(_baseDir, "assets");
-            _tallPack = LoadSkinPack(
-                Path.Combine(assetsDir, "tall"), 195f,
+            string origTall = Path.Combine(assetsDir, "tall");
+            string origChibi = Path.Combine(assetsDir, "chibi");
+            string sub = GetStyleFolderName(style);
+            string tallDir = string.IsNullOrEmpty(sub) ? origTall : Path.Combine(assetsDir, sub, "tall");
+            string chibiDir = string.IsNullOrEmpty(sub) ? origChibi : Path.Combine(assetsDir, sub, "chibi");
+
+            tallOut = LoadSkinPack(
+                tallDir, origTall, 195f,
                 "idle_arms.png", "idle_point.png", "idle_sit.png",
                 true, 0.34f, 0.02f
             );
-            _chibiPack = LoadSkinPack(
-                Path.Combine(assetsDir, "chibi"), 145f,
+            chibiOut = LoadSkinPack(
+                chibiDir, origChibi, 145f,
                 "idle_wave.png", "idle_sit.png", "idle_sleep.png",
                 false, 0.62f, 0.00f
             );
+        }
+
+        private void LoadSkins()
+        {
+            BuildSkinPacksForStyle(_artStyle, out _tallPack, out _chibiPack);
+        }
+
+        private void SwitchArtStyle(ArtStyle nextStyle)
+        {
+            if (_artStyle == nextStyle) return;
+            SkinPack newTall = null;
+            SkinPack newChibi = null;
+            try
+            {
+                BuildSkinPacksForStyle(nextStyle, out newTall, out newChibi);
+            }
+            catch (Exception ex)
+            {
+                if (newTall != null) newTall.Dispose();
+                if (newChibi != null) newChibi.Dispose();
+                LogError("SwitchArtStyle", ex);
+                return;
+            }
+
+            SkinPack oldTall = _tallPack;
+            SkinPack oldChibi = _chibiPack;
+            _tallPack = newTall;
+            _chibiPack = newChibi;
+            _artStyle = nextStyle;
+
+            if (_menuStylePixel != null) _menuStylePixel.Checked = (_artStyle == ArtStyle.Pixel);
+            if (_menuStyleCel != null) _menuStyleCel.Checked = (_artStyle == ArtStyle.Cel);
+            if (_menuStyleSketch != null) _menuStyleSketch.Checked = (_artStyle == ArtStyle.Sketch);
+            if (_menuStyleOriginal != null) _menuStyleOriginal.Checked = (_artStyle == ArtStyle.Original);
+            if (_trayIcon != null) _trayIcon.Icon = ActivePack.TrayIcon ?? SystemIcons.Application;
+
+            if (oldTall != null) oldTall.Dispose();
+            if (oldChibi != null) oldChibi.Dispose();
+
+            SaveConfig();
+            if (nextStyle == ArtStyle.Pixel) ShowBubble("换像素风啦", 2.0);
+            else if (nextStyle == ArtStyle.Cel) ShowBubble("换赛璐璐啦", 2.0);
+            else if (nextStyle == ArtStyle.Sketch) ShowBubble("换彩铅风啦", 2.0);
+            else ShowBubble("切回原版啦", 2.0);
         }
 
         private bool IsLateNight()
@@ -925,6 +1019,28 @@ namespace HakimiPet
             _menuSkinChibi.Checked = (_skin == PetSkin.Chibi);
             _menuSkinChibi.Click += (s, e) => SwitchSkin(PetSkin.Chibi);
             _menu.Items.Add(_menuSkinChibi);
+
+            ToolStripMenuItem styleRoot = new ToolStripMenuItem("画风皮肤");
+            _menuStylePixel = new ToolStripMenuItem("32-bit 真像素（彩线描边）");
+            _menuStylePixel.Checked = (_artStyle == ArtStyle.Pixel);
+            _menuStylePixel.Click += (s, e) => SwitchArtStyle(ArtStyle.Pixel);
+            styleRoot.DropDownItems.Add(_menuStylePixel);
+
+            _menuStyleCel = new ToolStripMenuItem("日系手绘赛璐璐（VPet风）");
+            _menuStyleCel.Checked = (_artStyle == ArtStyle.Cel);
+            _menuStyleCel.Click += (s, e) => SwitchArtStyle(ArtStyle.Cel);
+            styleRoot.DropDownItems.Add(_menuStyleCel);
+
+            _menuStyleSketch = new ToolStripMenuItem("彩铅水彩（手账贴纸风）");
+            _menuStyleSketch.Checked = (_artStyle == ArtStyle.Sketch);
+            _menuStyleSketch.Click += (s, e) => SwitchArtStyle(ArtStyle.Sketch);
+            styleRoot.DropDownItems.Add(_menuStyleSketch);
+
+            _menuStyleOriginal = new ToolStripMenuItem("原版立绘（经典）");
+            _menuStyleOriginal.Checked = (_artStyle == ArtStyle.Original);
+            _menuStyleOriginal.Click += (s, e) => SwitchArtStyle(ArtStyle.Original);
+            styleRoot.DropDownItems.Add(_menuStyleOriginal);
+            _menu.Items.Add(styleRoot);
 
             _menu.Items.Add(new ToolStripSeparator());
 
@@ -2095,7 +2211,17 @@ namespace HakimiPet
                 g.TranslateTransform(pivotX, pivotY);
                 if (Math.Abs(_tiltAngle) > 0.1f) g.RotateTransform(_tiltAngle);
                 g.TranslateTransform(-pivotX, -pivotY);
+                if (_artStyle == ArtStyle.Pixel)
+                {
+                    g.InterpolationMode = InterpolationMode.NearestNeighbor;
+                    g.PixelOffsetMode = PixelOffsetMode.Half;
+                }
                 g.DrawImage(sp, new RectangleF(localFeetX - drawW / 2f, localFeetY - drawH + yOffset, drawW, drawH));
+                if (_artStyle == ArtStyle.Pixel)
+                {
+                    g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                    g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                }
                 g.Restore(gs);
 
                 // Draw lightweight spinning dizzy halo when shaken

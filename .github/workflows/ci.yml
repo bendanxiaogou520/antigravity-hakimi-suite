@@ -47,10 +47,11 @@ jobs:
 
           tall_req = ["run_1.png", "run_2.png", "run_3.png", "idle_arms.png", "idle_point.png", "idle_sit.png", "drag.png", "pet.png"]
           chibi_req = ["run_1.png", "run_2.png", "run_3.png", "idle_wave.png", "idle_sit.png", "idle_sleep.png", "drag.png", "pet.png"]
-          for fn in tall_req:
-              assert (Path("pet/assets/tall") / fn).is_file(), f"Missing tall/{fn}"
-          for fn in chibi_req:
-              assert (Path("pet/assets/chibi") / fn).is_file(), f"Missing chibi/{fn}"
+          for base in (Path("pet/assets"), Path("pet/assets/pixel"), Path("pet/assets/cel"), Path("pet/assets/sketch")):
+              for fn in tall_req:
+                  assert (base / "tall" / fn).is_file(), f"Missing {base}/tall/{fn}"
+              for fn in chibi_req:
+                  assert (base / "chibi" / fn).is_file(), f"Missing {base}/chibi/{fn}"
 
-          print("All theme JSONs, hook syntax, and 16 dual-skin sprite PNGs validated OK.")
+          print("All theme JSONs, hook syntax, and 64 multi-style dual-skin sprite PNGs validated OK.")
           '@ | python -

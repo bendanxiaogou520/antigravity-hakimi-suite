@@ -1,8 +1,8 @@
 <div align="center">
   <img src="./docs/logo.png" alt="antigravity-hakimi-suite logo" width="108" height="108" />
   <h1>antigravity-hakimi-suite</h1>
-  <p><b>哈基米双形态原生 Windows 互动桌宠 &amp; Hakimi Starlight 双模式主题套件</b></p>
-  <p>5.5 头身少女 / 2.3 头身 Q 版秒切 · 摸头拎起重力物理 · 智能双栖全屏避让 · 零 Token 状态气泡</p>
+  <p><b>4 套画风皮肤 × 双形态（共 64 张高清帧）· 原生 Windows 互动桌宠 &amp; Hakimi Starlight 双模式主题套件</b></p>
+  <p>32-bit 真像素 / 手绘赛璐璐 / 彩铅手账 / 原版 随时秒切 · 呼吸缓动接触影 · 浅色毛玻璃气泡 · 零 Token 陪伴</p>
 
   <p>
     <a href="https://github.com/bendanxiaogou520/antigravity-hakimi-suite/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/bendanxiaogou520/antigravity-hakimi-suite/ci.yml?style=flat-square&logo=githubactions&logoColor=white&label=CI" alt="CI Status" /></a>
@@ -21,6 +21,10 @@
 </p>
 
 ---
+
+<p align="center">
+  <img src="./docs/styles_compare.png" alt="四套画风同屏对比：原版 / 32-bit 真像素 / 手绘赛璐璐 / 彩铅手账" width="100%" />
+</p>
 
 ## 为什么做 `antigravity-hakimi-suite`？
 
@@ -46,7 +50,7 @@ flowchart LR
 ## 一键安装（Windows 10 / 11）
 
 ### 方式一：下载成品包直装（推荐）
-1. 前往 **[Releases](https://github.com/bendanxiaogou520/antigravity-hakimi-suite/releases/latest)** 下载 `antigravity-hakimi-suite-v2.0.0-win-x64.zip` 并解压。
+1. 前往 **[Releases](https://github.com/bendanxiaogou520/antigravity-hakimi-suite/releases/latest)** 下载 `antigravity-hakimi-suite-v2.1.0-win-x64.zip` 并解压。
 2. 在解压目录运行：
    ```powershell
    powershell -ExecutionPolicy Bypass -File .\install.ps1
@@ -79,7 +83,7 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1
 
 - **打字节奏互动会记录键盘内容吗？** 绝对不会。低级键盘钩子仅记录毫秒时间戳用于计算 1 秒内的敲击频率，绝不读取或保存任何按键内容。
 - **玩全屏游戏或看视频时会挡画面吗？** 不会，检测到全屏窗口自动隐藏；平时也可以在右键菜单开启「专注穿透模式（防误触）」。
-- **`v2.0.0` 更新了什么？** 保留双形态全套 16 张原版高清立绘，彻底重做动效、UI 与互动文案去 AI 味：新增脚底锚定 3.5s 呼吸、起步/刹车缓动与转向停顿、柔边中性灰接触影、大幅克制星光（仅跳/落瞬间轻闪）、浅色毛玻璃小漫画气泡（纯符号迷你胶囊 + 弹出缓动）、70% 极简符号 + 30% 自然松弛短句（全清「本小姐/笨蛋/哼～/✨」+ 28~45s 防刷屏冷却）、深夜打盹作息、鼠标靠近延迟张望、悬停头顶轻晃摸头、连摸害羞微躲、拎起猛晃头晕小圈圈，以及打字/AI 干活时乖乖坐下安静陪伴。
+- **`v2.1.0` 更新了什么？** 新增完整 **4 套画风皮肤包一键秒切**（右键 → **画风皮肤**，共 64 张高清透明帧）：**32-bit 真像素（彩线描边，默认，开启最近邻锐利渲染）**、**日系手绘赛璐璐（VPet 风）**、**彩铅水彩（手账贴纸风）** 与 **原版经典**！同时完整包含 `v2.0.0` 去 AI 味呼吸/缓动/接触影/浅色毛玻璃漫画气泡/克制符号活人短句/昼夜作息/鼠标好奇/悬停摸头/猛晃晕圈与专注陪干活。
 
 ## 姊妹项目推荐
 

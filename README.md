@@ -1,8 +1,8 @@
 <div align="center">
   <img src="./docs/logo.png" alt="antigravity-hakimi-suite logo" width="108" height="108" />
   <h1>antigravity-hakimi-suite</h1>
-  <p><b>Dual-skin native Windows desktop pet &amp; Starlight dual-mode theme for Antigravity</b></p>
-  <p>5.5-head anime &amp; 2.3-head chibi hot-switch · Physics drag/pat · Smart dual-runway · Zero-token status hook</p>
+  <p><b>4 art styles × 2 proportions (64 HD sprites) · Native Windows desktop pet &amp; Starlight dual-mode theme for Antigravity</b></p>
+  <p>32-bit Pixel / Hand-inked Cel / Colored-Pencil Sketch / Original · Hot-switch skins · Physics &amp; organic behaviors · Zero-token hook</p>
 
   <p>
     <a href="https://github.com/bendanxiaogou520/antigravity-hakimi-suite/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/bendanxiaogou520/antigravity-hakimi-suite/ci.yml?style=flat-square&logo=githubactions&logoColor=white&label=CI" alt="CI Status" /></a>
@@ -21,6 +21,10 @@
 </p>
 
 ---
+
+<p align="center">
+  <img src="./docs/styles_compare.png" alt="4 Art Styles Comparison — Original, 32-bit Pixel, Hand-inked Cel, Colored-Pencil Sketch" width="100%" />
+</p>
 
 ## Why `antigravity-hakimi-suite`?
 
@@ -46,7 +50,7 @@ flowchart LR
 ## Quick Start (One-Command Install)
 
 ### Option A — Prebuilt Release ZIP (Recommended)
-1. Download `antigravity-hakimi-suite-v2.0.0-win-x64.zip` from **[Releases](https://github.com/bendanxiaogou520/antigravity-hakimi-suite/releases/latest)** and extract it.
+1. Download `antigravity-hakimi-suite-v2.1.0-win-x64.zip` from **[Releases](https://github.com/bendanxiaogou520/antigravity-hakimi-suite/releases/latest)** and extract it.
 2. Run PowerShell in the extracted folder:
    ```powershell
    powershell -ExecutionPolicy Bypass -File .\install.ps1
@@ -99,7 +103,7 @@ antigravity-hakimi-suite/
 
 - **Does typing rhythm bounce log what I type?** Never. The low-level keyboard hook records millisecond timestamps only in a 1-second sliding window to measure cadence — it never reads key codes or characters.
 - **Will it block clicks or get in the way during games?** Transparent pixels are naturally click-through; fullscreen games and videos trigger automatic hiding; you can also toggle **Click-through focus mode** anytime.
-- **What's new in `v2.0.0`?** Major "de-AI-ified" companion overhaul keeping both original 8-frame HD skins: feet-anchored 3.5s breathing, ease-in/out acceleration & braking with brief turn pauses, soft neutral-gray radial contact shadow, restrained pale sparkles only on hops/landings, Apple-style light frosted comic bubbles (compact pill mode for symbols + pop-in easing), 70% minimal symbols / 30% relaxed natural lines with 28–45s anti-spam throttling, late-night sleepy schedule, delayed curious cursor gaze, hover-pat & rapid-pat shy sidestep, shake-to-dizzy spinning halo, and quiet seated focus companion mode while typing or while Antigravity is busy!
+- **What's new in `v2.1.0`?** Full **4-style switchable skin packs** (64 transparent PNGs total, right-click → **画风皮肤 / Art Style**): **32-bit Pixel** (default, crisp `NearestNeighbor` sel-out outlines), **Hand-inked Cel** (Steam VPet vibe), **Colored-Pencil Sketch** (warm journal sticker), and **Original**! Plus all `v2.0.0` de-AI-ified motion, frosted comic pills, throttled natural voice, and organic behaviors.
 
 ## Companion Project
 
