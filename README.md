@@ -1,8 +1,8 @@
 <div align="center">
   <img src="./docs/logo.png" alt="antigravity-hakimi-suite logo" width="108" height="108" />
   <h1>antigravity-hakimi-suite</h1>
-  <p><b>4 art styles × 2 proportions (64 HD sprites) · Native Windows desktop pet &amp; Starlight dual-mode theme for Antigravity</b></p>
-  <p>32-bit Pixel / Hand-inked Cel / Colored-Pencil Sketch / Original · Hot-switch skins · Physics &amp; organic behaviors · Zero-token hook</p>
+  <p><b>哈基米（Gemini 娘）原生 Windows 互动桌宠 &amp; Hakimi Starlight 双模式主题套件 · 4 套画风 × 双形态（共 64 张高清帧）</b></p>
+  <p>32-bit 真像素 / 手绘赛璐璐 / 彩铅手账 / 原版 随时秒切 · 呼吸缓动接触影 · 浅色毛玻璃气泡 · 零 Token 陪伴</p>
 
   <p>
     <a href="https://github.com/bendanxiaogou520/antigravity-hakimi-suite/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/bendanxiaogou520/antigravity-hakimi-suite/ci.yml?style=flat-square&logo=githubactions&logoColor=white&label=CI" alt="CI Status" /></a>
@@ -13,102 +13,82 @@
     <img src="https://img.shields.io/badge/Dependencies-Zero-34C759?style=flat-square" alt="Zero Dependencies" />
   </p>
 
-  <p>English | <a href="./README.zh-CN.md">简体中文</a></p>
+  <p>简体中文 | <a href="./README.en.md">English</a></p>
 </div>
 
 <p align="center">
-  <img src="./docs/preview.png" alt="Hakimi Starlight Theme & Dual-Skin Pet Preview" width="100%" />
+  <img src="./docs/preview.png" alt="Hakimi Starlight 主题与双形态桌宠预览" width="100%" />
 </p>
 
 ---
 
 <p align="center">
-  <img src="./docs/styles_compare.png" alt="4 Art Styles Comparison — Original, 32-bit Pixel, Hand-inked Cel, Colored-Pencil Sketch" width="100%" />
+  <img src="./docs/styles_compare.png" alt="四套画风同屏对比：原版 / 32-bit 真像素 / 手绘赛璐璐 / 彩铅手账" width="100%" />
 </p>
 
-## Why `antigravity-hakimi-suite`?
+## 为什么做 `antigravity-hakimi-suite`？
 
-| Experience | Static `/theme` Wallpaper | With `antigravity-hakimi-suite` |
+| 体验对比 | 普通 `/theme` 背景静态贴图 | 装上 `antigravity-hakimi-suite` |
 | :--- | :--- | :--- |
-| **Desktop presence** | Stuck behind chat text; stretches or crops on tall windows | True topmost `UpdateLayeredWindow` overlay (`~45 KB` native `.exe`), transparent pixels click-through |
-| **Two styles anytime** | Locked to one static sprite | Instant hot-switch between **5.5-head Tall Anime** and **2.3-head Chibi** (double-click tray icon) |
-| **Organic motion** | Rigid sticker sliding | Feet-anchored gentle breathing, ease-out braking, turn pauses, soft radial contact shadow & restrained sparkles |
-| **Playful physics** | Zero interaction | Headpats (plus hover-pat & shy sidestep), drag with pendulum tilt & shake-dizzy halo, gravity drop, screen-edge peeking |
-| **Natural presence** | Blind or spammy AI templates | Zero-token `hooks.json` bridge with throttled comic symbols (`?`/`!`/`…`/`♪`), light frosted pills, late-night rhythm & focus sit-along |
-| **Legible workspace** | Heavy center backgrounds hurt code readability | **Hakimi Starlight** Light & Dark watercolor/nebula borders keep center prose & code crystal clear |
+| **显示层级** | 压在聊天文字背后，窗口拉高会变形挡字 | 原生置顶透明浮层（编译成品仅 `~45 KB`），透明空白处 100% 鼠标穿透 |
+| **双形态切换** | 只能看固定一种画风 | **5.5 头身少女立绘** &amp; **2.3 头身 Q 版萌妹** 双击托盘图标零重启秒切 |
+| **灵动物理** | 纸片匀速滑行无生气 | 脚底锚定柔和呼吸、起步加速与刹车缓动、转向停顿、柔边中性灰接触影与克制淡星光 |
+| **互动细节** | 没有任何互动 | 摸头/悬停轻晃摸头（连摸害羞微躲）、拖拽钟摆（猛晃晕圈）、松手重力掉落、贴边探头 |
+| **克制陪伴** | 刷屏 AI 傲娇套话 | 零 Token `hooks.json` 防刷屏节流，70% 极简漫画符号 + 浅色毛玻璃气泡 + 深夜作息 + 专注安静陪坐 |
+| **阅读护眼** | 花哨居中背景影响看代码 | **Hakimi Starlight** 浅色水彩云雾 / 深色午夜星河边缘装饰，中央清爽高对比 |
 
-## How It Works
+## 工作流程
 
 ```mermaid
 flowchart LR
-  A["Antigravity Focused"] --> B["Patrol Above Composer<br/>(5.5-head / 2.3-head)"]
-  C["Other App / Desktop"] --> D["Drop to Taskbar Runway<br/>(Fullscreen Auto-Hide)"]
-  E["PreToolUse / Stop Hook"] --> F["pet_hook.py (Zero Token)<br/>state.json (Throttled)"] --> G["Light Frosted Comic Pill"]
-  H["Click / Drag / Type"] --> I["Headpat Hearts · Gravity Drop<br/>Edge Peek · Rhythm Bounce"]
+  A["Antigravity 在前台"] --> B["踩在输入框上沿巡逻<br/>(少女版 / Q版)"]
+  C["切到桌面 / 浏览器"] --> D["重力落到任务栏溜达<br/>(全屏游戏视频自动隐藏)"]
+  E["PreToolUse / Stop 钩子"] --> F["pet_hook.py (零 Token)<br/>state.json (防刷屏节流)"] --> G["浅色毛玻璃小漫画气泡"]
+  H["点击 / 拖拽 / 打字"] --> I["摸头爱心 · 重力落地<br/>贴边探头 · 节奏小蹦"]
 ```
 
-## Quick Start (One-Command Install)
+## 一键安装（Windows 10 / 11）
 
-### Option A — Prebuilt Release ZIP (Recommended)
-1. Download `antigravity-hakimi-suite-v2.1.0-win-x64.zip` from **[Releases](https://github.com/bendanxiaogou520/antigravity-hakimi-suite/releases/latest)** and extract it.
-2. Run PowerShell in the extracted folder:
+### 方式一：下载成品包直装（推荐）
+1. 前往 **[Releases](https://github.com/bendanxiaogou520/antigravity-hakimi-suite/releases/latest)** 下载 `antigravity-hakimi-suite-v2.1.0-win-x64.zip` 并解压。
+2. 在解压目录运行：
    ```powershell
    powershell -ExecutionPolicy Bypass -File .\install.ps1
    ```
-3. In Antigravity, open **Settings → Appearance → Preset** and choose **`Hakimi Starlight`**.
+3. 打开 Antigravity → **Settings → Appearance → Preset**，选择 **`Hakimi Starlight`** 即可生效！
 
-### Option B — Clone from Source
+### 方式二：从源码克隆安装
 ```powershell
 git clone https://github.com/bendanxiaogou520/antigravity-hakimi-suite.git
 cd antigravity-hakimi-suite
 powershell -ExecutionPolicy Bypass -File .\install.ps1
 ```
-*(No Visual Studio needed — `install.ps1` compiles `HakimiPet.cs` automatically using Windows' built-in `.NET Framework 4.x csc.exe` when no prebuilt `.exe` is present.)*
+*(无需安装 Visual Studio，若无预编译 `.exe`，安装脚本会自动调用 Windows 自带 `.NET Framework 4.x csc.exe` 编译。)*
 
 <details>
-<summary><b>Controls, Custom Sprites &amp; Uninstall</b></summary>
+<summary><b>交互说明、自定义动作图与一键卸载</b></summary>
 
-- **Double-click tray icon**: Hot-switch between **5.5-head Tall Anime** (`195px`) and **2.3-head Chibi** (`145px`).
-- **Right-click Hakimi directly (or tray icon)**: Switch patrol mode (`SmartDual` / `TaskbarOnly` / `AntigravityOnly`), resize (`±15%`), nudge `X/Y`, toggle click-through focus mode, typing rhythm bounce, break reminders, autostart, or pause.
-- **Drop-in custom sprites**: Place optional transparent PNGs named `drag.png` (lifted) and `pet.png` (headpat) inside `%LOCALAPPDATA%\HakimiPet\assets\tall\` or `assets\chibi\` and restart — detected automatically!
-- **Uninstall cleanly**:
+- **双击托盘小图标**：在 **5.5 头身少女立绘版**（`195px`）与 **2.3 头身 Q 版萌妹版**（`145px`）之间秒切。
+- **右键直接点哈基米（或托盘图标）**：切换活动模式（智能双栖 / 全桌面任务栏 / 仅 Antigravity）、放大缩小（`±15%`）、上下左右微调位置、开关「专注穿透防误触 / 打字节奏互动 / 定时关心气泡 / 开机自启」、暂停或退出。
+- **热插拔专属动作帧**：把透明 PNG 命名为 `drag.png`（被拎起）和 `pet.png`（摸头害羞）放进 `%LOCALAPPDATA%\HakimiPet\assets\tall\` 或 `assets\chibi\`，重启即自动识别启用！
+- **彻底卸载**：
   ```powershell
   powershell -ExecutionPolicy Bypass -File .\uninstall.ps1
   ```
+  自动停止桌宠、清除开机自启项、仅移除 `hooks.json` 中的 `hakimi-pet-bridge`（完整保留其他钩子）并清理桌面快捷方式。
 
 </details>
 
-## Directory Structure
+## 常见问题
 
-```text
-antigravity-hakimi-suite/
-├── docs/
-│   ├── logo.png                 # Circular glowing avatar logo
-│   └── preview.png              # Dual-mode theme + dual-skin showcase banner
-├── pet/
-│   ├── HakimiPet.cs             # Native C# Win32 layered pet (zero external deps)
-│   ├── pet_hook.py              # Zero-token Antigravity PreToolUse/Stop bridge
-│   └── assets/
-│       ├── tall/                # 5.5-head anime sprites (8 HD transparent PNGs incl. drag & pet)
-│       └── chibi/               # 2.3-head chibi sprites (8 HD transparent PNGs incl. drag & pet)
-├── theme/
-│   ├── plugin.json              # Antigravity /theme plugin manifest
-│   ├── assets/                  # Light watercolor & Dark midnight nebula WebPs
-│   └── themes/                  # Light & Dark color/syntax presets
-├── install.ps1 / uninstall.ps1  # One-command installer & clean uninstaller
-└── .github/workflows/ci.yml     # Automated Windows csc.exe compile & asset checks
-```
+- **打字节奏互动会记录键盘内容吗？** 绝对不会。低级键盘钩子仅记录毫秒时间戳用于计算 1 秒内的敲击频率，绝不读取或保存任何按键内容。
+- **玩全屏游戏或看视频时会挡画面吗？** 不会，检测到全屏窗口自动隐藏；平时也可以在右键菜单开启「专注穿透模式（防误触）」。
+- **`v2.1.0` 更新了什么？** 新增完整 **4 套画风皮肤包一键秒切**（右键 → **画风皮肤**，共 64 张高清透明帧）：**32-bit 真像素（彩线描边，默认，开启最近邻锐利渲染）**、**日系手绘赛璐璐（VPet 风）**、**彩铅水彩（手账贴纸风）** 与 **原版经典**！同时完整包含 `v2.0.0` 去 AI 味呼吸/缓动/接触影/浅色毛玻璃漫画气泡/克制符号活人短句/昼夜作息/鼠标好奇/悬停摸头/猛晃晕圈与专注陪干活。
 
-## FAQ
+## 姊妹项目推荐
 
-- **Does typing rhythm bounce log what I type?** Never. The low-level keyboard hook records millisecond timestamps only in a 1-second sliding window to measure cadence — it never reads key codes or characters.
-- **Will it block clicks or get in the way during games?** Transparent pixels are naturally click-through; fullscreen games and videos trigger automatic hiding; you can also toggle **Click-through focus mode** anytime.
-- **What's new in `v2.1.0`?** Full **4-style switchable skin packs** (64 transparent PNGs total, right-click → **画风皮肤 / Art Style**): **32-bit Pixel** (default, crisp `NearestNeighbor` sel-out outlines), **Hand-inked Cel** (Steam VPet vibe), **Colored-Pencil Sketch** (warm journal sticker), and **Original**! Plus all `v2.0.0` de-AI-ified motion, frosted comic pills, throttled natural voice, and organic behaviors.
+- **[antigravity-kit](https://github.com/bendanxiaogou520/antigravity-kit)** — 防失忆记忆守卫、压缩后上下文自动补回钩子、提问/完成提示音、UTF-8 中文标题助手与静默 Git 备份。
 
-## Companion Project
+## 参与贡献与许可证
 
-- **[antigravity-kit](https://github.com/bendanxiaogou520/antigravity-kit)** — Anti-amnesia memory guard, post-compaction context rehydration hook, audio notifications, UTF-8 title helper, and silent Git backup.
-
-## Contributing & License
-
-Issues and PRs are welcome — see [CONTRIBUTING.md](./CONTRIBUTING.md). Licensed under the [MIT License](./LICENSE).
+欢迎提 Issue 或 PR，参见 [CONTRIBUTING.md](./CONTRIBUTING.md)。基于 [MIT License](./LICENSE) 开源。
