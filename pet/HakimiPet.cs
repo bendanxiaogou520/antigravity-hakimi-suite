@@ -396,9 +396,30 @@ namespace HakimiPet
         private double _runAnimTime = 0;
         private double _breathPhase = 0;
         private double _sleepZTimer = 0;
-        private double _dustTimer = 0;
         private int _runCycleIdx = 0;
         private readonly int[] _runSeq = new int[] { 0, 1, 2, 1 };
+        private float _moveVelX = 0f;
+        private double _turnPauseTimer = 0;
+        private float _dizzyTimer = 0f;
+        private float _dragShakeEnergy = 0f;
+        private int _lastShakeDir = 0;
+        private double _lastHeadpatAt = -100;
+        private int _headpatStreak = 0;
+        private double _ambientBubbleCooldown = 0;
+        private bool _agyBusy = false;
+        private double _agyBusyUntil = -100;
+        private double _focusSitUntil = -100;
+        private double _lastFocusNoteAt = -100;
+        private double _lookDelayTimer = 0;
+        private float _lookPendingFacing = 0f;
+        private double _lookCooldown = 0;
+        private int _hoverPatLastX = -9999;
+        private int _hoverPatDir = 0;
+        private int _hoverPatSwings = 0;
+        private double _hoverPatLastSwingAt = -100;
+        private double _hoverPatCooldown = 0;
+        private double _nextCursorCheck = 0;
+        private float _pendingDropHeight = 0f;
 
         // Mouse drag interaction
         private bool _mouseDown = false;
@@ -422,40 +443,51 @@ namespace HakimiPet
         private List<HeartParticle> _hearts = new List<HeartParticle>();
         private List<SleepZ> _sleepZs = new List<SleepZ>();
 
-        // Tsundere lines
-        private readonly string[] _petLines = new string[] {
-            "哼，别乱摸猫耳啦！",
-            "就、就让你摸一下哦…",
-            "毛都给你揉乱了笨蛋！",
-            "别以为摸头我就会夸你！",
-            "唔…看在你勤快的份上"
+        // Restrained natural lines (70% minimal comic symbols + 30% relaxed short phrases)
+        private readonly string[] _petSymbols = new string[] { "♪", "…", "· · ·", "♪" };
+        private readonly string[] _petWords = new string[] {
+            "毛乱了",
+            "轻点揉",
+            "嗯…",
+            "再揉就塌了"
+        };
+        private readonly string[] _petShyLines = new string[] {
+            "够啦够啦",
+            "别一直薅啊",
+            "…!"
         };
         private readonly string[] _dragLines = new string[] {
-            "喂！快放我下来啦！",
-            "拎太高了笨蛋！",
-            "别晃啦，要晕了！",
-            "本小姐可是有尊严的！"
+            "喂",
+            "轻点拎",
+            "放我下来"
+        };
+        private readonly string[] _dizzyLines = new string[] {
+            "晕了…",
+            "转晕了"
         };
         private readonly string[] _landLines = new string[] {
-            "稳稳落地，哼～",
-            "下次放轻点啦！",
-            "才没有吓到呢…"
+            "稳",
+            "轻点放嘛"
         };
         private readonly string[] _peekLines = new string[] {
-            "暗中观察中…",
-            "猜猜我在哪～",
-            "点我一下就出来哦"
+            "…",
+            "?",
+            "露个头"
         };
         private readonly string[] _typingLines = new string[] {
-            "哇，手速好快呀！",
-            "键盘要冒烟啦笨蛋！",
-            "敲这么快是在赶工吗？"
+            "♪",
+            "…",
+            "敲挺快"
         };
         private readonly string[] _careLines = new string[] {
-            "喂，喝口水歇会儿吧～",
-            "盯屏幕好久啦，活动下脖子！",
-            "累了就伸个懒腰嘛，笨蛋～",
-            "记得眨眨眼，别变近视猫啦！"
+            "歇两分钟呗",
+            "喝口水",
+            "活动下脖子"
+        };
+        private readonly string[] _nightCareLines = new string[] {
+            "还不睡啊",
+            "困了…",
+            "早点睡呗"
         };
 
         public PetForm()
@@ -486,7 +518,7 @@ namespace HakimiPet
 
             _clock.Start();
             _lastTime = _clock.Elapsed.TotalSeconds;
-            _nextCareBubbleAt = _lastTime + 1680 + _rng.Next(0, 420); // 28~35 min
+            _nextCareBubbleAt = _lastTime + 2100 + _rng.Next(0, 900); // 35~50 min
 
             // Ignore stale state.json from before startup
             try
@@ -501,7 +533,7 @@ namespace HakimiPet
             _timer.Tick += OnTick;
             _timer.Start();
 
-            ShowBubble("哼，本小姐来陪你啦～", 3.2);
+            ShowBubble(PickStartupGreeting(), 2.8);
         }
 
         private SkinPack ActivePack
@@ -804,12 +836,42 @@ namespace HakimiPet
             );
         }
 
+        private bool IsLateNight()
+        {
+            DateTime now = DateTime.Now;
+            return now.Hour >= 24 || now.Hour < 6 || (now.Hour == 23 && now.Minute >= 30);
+        }
+
+        private string PickStartupGreeting()
+        {
+            DateTime now = DateTime.Now;
+            if (IsLateNight()) return "还没睡呀";
+            if (now.Hour >= 6 && now.Hour < 11) return "早";
+            return "在呢";
+        }
+
         private void ShowBubble(string text, double seconds)
         {
             if (string.IsNullOrEmpty(text)) return;
             _bubbleText = text;
             _bubbleTotal = Math.Max(1.0, seconds);
             _bubbleRemaining = _bubbleTotal;
+        }
+
+        private void ShowAmbientBubble(string text, double seconds)
+        {
+            if (string.IsNullOrEmpty(text)) return;
+            if (_ambientBubbleCooldown > 0) return;
+            if (_bubbleRemaining > 0.25) return;
+            ShowBubble(text, seconds);
+            _ambientBubbleCooldown = 28.0 + _rng.NextDouble() * 17.0; // 28~45s anti-spam cooldown
+        }
+
+        private bool IsSymbolBubble(string text)
+        {
+            if (string.IsNullOrEmpty(text) || text.Length > 5) return false;
+            return text == "?" || text == "!" || text == "…" || text == "♪"
+                || text == "zzZ" || text == "· · ·" || text == "…!" || text == "·";
         }
 
         private void SwitchSkin(PetSkin nextSkin)
@@ -827,7 +889,7 @@ namespace HakimiPet
                     ? "哈基米桌宠 · 少女立绘版（双击秒切 Q 版）"
                     : "哈基米桌宠 · Q版萌妹版（双击秒切少女版）";
             }
-            ShowBubble(_skin == PetSkin.Tall ? "本小姐闪亮登场～" : "变身 Q 版哈基米喵！", 2.4);
+            ShowBubble(_skin == PetSkin.Tall ? "换少女版啦" : "换 Q 版啦", 2.0);
             SaveConfig();
             _nextWindowScan = 0;
         }
@@ -840,9 +902,9 @@ namespace HakimiPet
             if (_menuModeAgy != null) _menuModeAgy.Checked = (mode == PatrolMode.AntigravityOnly);
             SaveConfig();
             _nextWindowScan = 0;
-            if (mode == PatrolMode.SmartDual) ShowBubble("智能双栖模式开启！", 2.2);
-            else if (mode == PatrolMode.TaskbarOnly) ShowBubble("去任务栏上兜风咯～", 2.2);
-            else ShowBubble("只在输入框上陪你啦", 2.2);
+            if (mode == PatrolMode.SmartDual) ShowBubble("双栖模式", 1.8);
+            else if (mode == PatrolMode.TaskbarOnly) ShowBubble("去任务栏待着", 1.8);
+            else ShowBubble("只留输入框", 1.8);
         }
 
         private void InitTrayAndMenu()
@@ -924,7 +986,7 @@ namespace HakimiPet
                 _menuClickThrough.Checked = _clickThrough;
                 ApplyClickThroughStyle(_clickThrough);
                 SaveConfig();
-                ShowBubble(_clickThrough ? "已开启防误触穿透（托盘可关）" : "可以重新摸我头啦～", 2.8);
+                ShowBubble(_clickThrough ? "穿透已开" : "恢复点击", 2.0);
             };
             _menu.Items.Add(_menuClickThrough);
 
@@ -1028,7 +1090,12 @@ namespace HakimiPet
                 _edgePeekSide = 0;
                 _vy = 0;
                 _vx = 0;
-                ShowBubble(_dragLines[_rng.Next(_dragLines.Length)], 2.4);
+                _moveVelX = 0f;
+                _turnPauseTimer = 0;
+                _dragShakeEnergy = 0f;
+                _lastShakeDir = 0;
+                if (_rng.NextDouble() < 0.70) ShowBubble("!", 1.4);
+                else ShowBubble(_dragLines[_rng.Next(_dragLines.Length)], 2.0);
             }
 
             if (_isDragMoved)
@@ -1047,6 +1114,27 @@ namespace HakimiPet
                 _tiltAngle += (targetTilt - _tiltAngle) * 0.35f;
                 if (Math.Abs(mvx) > 40) _facing = mvx > 0 ? 1f : -1f;
                 _vx = Math.Max(-420f, Math.Min(420f, mvx * 0.35f));
+
+                // Detect rapid horizontal shaking to trigger dizzy state
+                if (Math.Abs(mvx) > 460f * _dpiScale)
+                {
+                    int dir = mvx > 0 ? 1 : -1;
+                    if (_lastShakeDir != 0 && dir != _lastShakeDir)
+                    {
+                        _dragShakeEnergy += 1.35f;
+                    }
+                    else
+                    {
+                        _dragShakeEnergy += (float)dt * 1.4f;
+                    }
+                    _lastShakeDir = dir;
+                    if (_dragShakeEnergy >= 4.2f && _dizzyTimer <= 0.4f)
+                    {
+                        _dizzyTimer = 2.8f;
+                        _dragShakeEnergy = 0f;
+                        ShowBubble(_dizzyLines[_rng.Next(_dizzyLines.Length)], 2.2);
+                    }
+                }
             }
         }
 
@@ -1068,7 +1156,7 @@ namespace HakimiPet
                     _edgePeekSide = 0;
                     _state = PetState.Falling;
                     _vy = -180f * _dpiScale;
-                    ShowBubble("哼，被你发现啦！", 2.0);
+                    ShowBubble("!", 1.3);
                 }
                 else
                 {
@@ -1103,17 +1191,45 @@ namespace HakimiPet
             {
                 _state = PetState.Falling;
                 _vy = 0f;
+                _pendingDropHeight = Math.Max(0f, _runwayGroundY - _worldY);
             }
         }
 
         private void TriggerHeadpat()
         {
+            double now = _clock.Elapsed.TotalSeconds;
+            if (now - _lastHeadpatAt <= 6.0) _headpatStreak++;
+            else _headpatStreak = 1;
+            _lastHeadpatAt = now;
+
             _state = PetState.Petting;
-            _stateTimer = 2.4;
+            _stateTimer = 2.0;
+            _moveVelX = 0f;
+            _turnPauseTimer = 0;
             _tiltAngle = 0f;
-            _landingSquash = 0.08f;
-            ShowBubble(_petLines[_rng.Next(_petLines.Length)], 2.5);
-            SpawnHearts(5);
+            _landingSquash = 0.07f;
+
+            if (_headpatStreak >= 4)
+            {
+                _headpatStreak = 0;
+                // Shyly sidestep away a little after rapid consecutive pats
+                float dodgeDir = _facing >= 0 ? -1f : 1f;
+                float dodgeDist = (28f + (float)_rng.NextDouble() * 17f) * _dpiScale;
+                _worldX = Math.Max(_runwayLeft, Math.Min(_runwayRight, _worldX + dodgeDir * dodgeDist));
+                ShowBubble(_petShyLines[_rng.Next(_petShyLines.Length)], 2.2);
+                SpawnHearts(1);
+                return;
+            }
+
+            if (_rng.NextDouble() < 0.70)
+            {
+                ShowBubble(_petSymbols[_rng.Next(_petSymbols.Length)], 1.6);
+            }
+            else
+            {
+                ShowBubble(_petWords[_rng.Next(_petWords.Length)], 2.0);
+            }
+            SpawnHearts(1 + _rng.Next(0, 2));
         }
 
         private void SpawnHearts(int count)
@@ -1142,23 +1258,24 @@ namespace HakimiPet
 
         private void SpawnStarDust(int count)
         {
+            // Restrained soft pale starlight (only 1~2 faint sparkles on jump/land)
             Color[] palette = new Color[] {
-                Color.FromArgb(180, 165, 180, 252),
-                Color.FromArgb(170, 244, 114, 182),
-                Color.FromArgb(180, 253, 224, 71),
-                Color.FromArgb(165, 147, 197, 253)
+                Color.FromArgb(115, 196, 181, 253),
+                Color.FromArgb(100, 147, 197, 253),
+                Color.FromArgb(110, 244, 194, 218),
+                Color.FromArgb(105, 254, 240, 138)
             };
             for (int i = 0; i < count; i++)
             {
                 _particles.Add(new StarDust
                 {
-                    X = _worldX - _facing * (20f + (float)_rng.NextDouble() * 20f) * _dpiScale,
-                    Y = _worldY - (6f + (float)_rng.NextDouble() * 20f) * _dpiScale,
-                    Vx = -_facing * (12f + (float)_rng.NextDouble() * 28f) * _dpiScale,
-                    Vy = -(14f + (float)_rng.NextDouble() * 30f) * _dpiScale,
+                    X = _worldX + ((float)_rng.NextDouble() - 0.5f) * 32f * _dpiScale,
+                    Y = _worldY - (4f + (float)_rng.NextDouble() * 14f) * _dpiScale,
+                    Vx = ((float)_rng.NextDouble() - 0.5f) * 26f * _dpiScale,
+                    Vy = -(10f + (float)_rng.NextDouble() * 20f) * _dpiScale,
                     Life = 0,
-                    MaxLife = 0.55f + (float)_rng.NextDouble() * 0.45f,
-                    Size = (3f + (float)_rng.NextDouble() * 3.5f) * _dpiScale,
+                    MaxLife = 0.42f + (float)_rng.NextDouble() * 0.25f,
+                    Size = (2.6f + (float)_rng.NextDouble() * 2.2f) * _dpiScale,
                     Color = palette[_rng.Next(palette.Length)]
                 });
             }
@@ -1327,30 +1444,168 @@ namespace HakimiPet
                 _lastStateWriteUtc = wt;
 
                 string raw = File.ReadAllText(_stateJsonPath, Encoding.UTF8);
-                Match mText = Regex.Match(raw, "\"text\"\\s*:\\s*\"([^\"]+)\"");
+                Match mText = Regex.Match(raw, "\"text\"\\s*:\\s*\"([^\"]*)\"");
                 Match mEvt = Regex.Match(raw, "\"event\"\\s*:\\s*\"([^\"]+)\"");
-                if (!mText.Success) return;
+                Match mBusy = Regex.Match(raw, "\"busy\"\\s*:\\s*(true|false)");
 
                 string evt = mEvt.Success ? mEvt.Groups[1].Value : "";
-                string text = Regex.Unescape(mText.Groups[1].Value);
+                string text = mText.Success ? Regex.Unescape(mText.Groups[1].Value) : "";
+                bool isBusy = mBusy.Success ? (mBusy.Groups[1].Value == "true") : (evt != "stop");
 
-                // Don't interrupt user dragging, and throttle frequent pre_tool bubbles
-                if (_state == PetState.Dragging) return;
+                _agyBusy = isBusy;
+                if (isBusy)
+                {
+                    _agyBusyUntil = now + 14.0;
+                    _focusSitUntil = Math.Max(_focusSitUntil, now + 18.0);
+                }
+                else
+                {
+                    _agyBusyUntil = -100;
+                }
+
+                // Don't interrupt user dragging; respect silent throttle updates
+                if (_state == PetState.Dragging || string.IsNullOrEmpty(text)) return;
+
                 if (evt == "stop")
                 {
-                    ShowBubble(text, 4.5);
+                    ShowBubble(text, IsSymbolBubble(text) ? 2.2 : 3.2);
                     if (_state != PetState.Petting && _state != PetState.EdgePeek && _state != PetState.Falling)
                     {
-                        SpawnHearts(2);
+                        SpawnHearts(1);
                     }
                 }
-                else if (now - _lastToolBubbleAt >= 4.2)
+                else if (now - _lastToolBubbleAt >= 28.0)
                 {
                     _lastToolBubbleAt = now;
-                    ShowBubble(text, 3.6);
+                    ShowAmbientBubble(text, IsSymbolBubble(text) ? 1.8 : 2.6);
                 }
             }
             catch { }
+        }
+
+        private int GetRecentKeyCount(int windowMs)
+        {
+            int nowTick = Environment.TickCount;
+            lock (_keyLock)
+            {
+                while (_keyTicks.Count > 0 && unchecked(nowTick - _keyTicks.Peek()) > Math.Max(6000, windowMs))
+                {
+                    _keyTicks.Dequeue();
+                }
+                int count = 0;
+                foreach (int t in _keyTicks)
+                {
+                    if (unchecked(nowTick - t) <= windowMs) count++;
+                }
+                return count;
+            }
+        }
+
+        private void CheckCursorBehaviors(double now, float dt)
+        {
+            if (_state == PetState.Dragging || _state == PetState.Falling || _state == PetState.EdgePeek)
+            {
+                _lookDelayTimer = 0;
+                _hoverPatSwings = 0;
+                return;
+            }
+            if (_lookCooldown > 0) _lookCooldown -= dt;
+            if (_hoverPatCooldown > 0) _hoverPatCooldown -= dt;
+
+            if (now < _nextCursorCheck) return;
+            _nextCursorCheck = now + 0.08;
+
+            Point cur = Cursor.Position;
+            float petH = ActivePack.BaseLogicalHeight * _petScale * _dpiScale;
+            float centerX = _worldX;
+            float centerY = _worldY - petH * 0.5f;
+            float distX = cur.X - centerX;
+            float distY = cur.Y - centerY;
+            float dist = (float)Math.Sqrt(distX * distX + distY * distY);
+
+            // Hover-pat detection over upper head area (no click required)
+            bool inHeadZone = Math.Abs(distX) <= 44f * _dpiScale
+                           && cur.Y >= _worldY - petH * 1.05f
+                           && cur.Y <= _worldY - petH * 0.58f;
+            if (inHeadZone && _hoverPatCooldown <= 0)
+            {
+                if (_hoverPatLastX != -9999)
+                {
+                    int dx = cur.X - _hoverPatLastX;
+                    if (Math.Abs(dx) >= 5)
+                    {
+                        int dir = dx > 0 ? 1 : -1;
+                        if (_hoverPatDir != 0 && dir != _hoverPatDir)
+                        {
+                            if (now - _hoverPatLastSwingAt > 1.2) _hoverPatSwings = 1;
+                            else _hoverPatSwings++;
+                            _hoverPatLastSwingAt = now;
+                            if (_hoverPatSwings >= 3)
+                            {
+                                _hoverPatSwings = 0;
+                                _hoverPatCooldown = 6.0;
+                                TriggerHeadpat();
+                            }
+                        }
+                        _hoverPatDir = dir;
+                    }
+                }
+                _hoverPatLastX = cur.X;
+            }
+            else if (!inHeadZone)
+            {
+                _hoverPatLastX = -9999;
+                _hoverPatDir = 0;
+                if (now - _hoverPatLastSwingAt > 1.2) _hoverPatSwings = 0;
+            }
+
+            // Curious gaze toward nearby cursor (delayed, natural, not staring)
+            bool isSleeping = (_skin == PetSkin.Chibi && _state == PetState.IdleC);
+            bool isIdleLookable = (_state == PetState.IdleA || _state == PetState.IdleB || (_skin == PetSkin.Tall && _state == PetState.IdleC));
+            if (isIdleLookable && !isSleeping && _lookCooldown <= 0 && dist <= 180f * _dpiScale && Math.Abs(distX) >= 34f * _dpiScale)
+            {
+                float wantFacing = distX > 0 ? 1f : -1f;
+                if (wantFacing != _facing)
+                {
+                    if (_lookPendingFacing != wantFacing)
+                    {
+                        _lookPendingFacing = wantFacing;
+                        _lookDelayTimer = 0.25;
+                    }
+                    else
+                    {
+                        _lookDelayTimer -= 0.08;
+                        if (_lookDelayTimer <= 0)
+                        {
+                            _facing = wantFacing;
+                            _lookPendingFacing = 0f;
+                            _lookCooldown = 3.5;
+                        }
+                    }
+                }
+                else
+                {
+                    _lookPendingFacing = 0f;
+                    _lookDelayTimer = 0;
+                }
+            }
+            else
+            {
+                _lookPendingFacing = 0f;
+                _lookDelayTimer = 0;
+            }
+        }
+
+        private void EnterFocusSit()
+        {
+            PetState sitState = _skin == PetSkin.Tall ? PetState.IdleC : PetState.IdleB;
+            if (_state != sitState && _state != PetState.Petting)
+            {
+                _state = sitState;
+                _moveVelX = 0f;
+                _turnPauseTimer = 0;
+            }
+            _stateTimer = Math.Max(_stateTimer, 3.0);
         }
 
         private void OnTick(object sender, EventArgs e)
@@ -1362,18 +1617,47 @@ namespace HakimiPet
                 _lastTime = now;
                 if (dt > 0.08f) dt = 0.08f;
 
+                if (_ambientBubbleCooldown > 0) _ambientBubbleCooldown = Math.Max(0, _ambientBubbleCooldown - dt);
+                if (_dizzyTimer > 0) _dizzyTimer = Math.Max(0, _dizzyTimer - dt);
+                if (_dragShakeEnergy > 0) _dragShakeEnergy = Math.Max(0, _dragShakeEnergy - dt * 1.15f);
+
                 UpdateTargetRunway(now);
                 PollAntigravityState(now);
                 if (!_isShowing) return;
 
-                // Occasional tsundere care reminder (~30 min)
+                // Occasional relaxed care / late-night reminder (35~50 min random)
                 if (_careBubble && now >= _nextCareBubbleAt && _state != PetState.Dragging)
                 {
-                    _nextCareBubbleAt = now + 1740 + _rng.Next(0, 480);
-                    ShowBubble(_careLines[_rng.Next(_careLines.Length)], 5.0);
+                    _nextCareBubbleAt = now + 2100 + _rng.Next(0, 900);
+                    string[] pool = IsLateNight() ? _nightCareLines : _careLines;
+                    ShowAmbientBubble(pool[_rng.Next(pool.Length)], 4.0);
                 }
 
-                // Typing rhythm bounce (zero keylogging!)
+                // Focus companion mode: stay quietly seated when user is typing or Antigravity is busy
+                int keys6s = _typingReact ? GetRecentKeyCount(6000) : 0;
+                bool activeTyping = keys6s >= 6;
+                if (activeTyping) _focusSitUntil = Math.Max(_focusSitUntil, now + 18.0);
+                bool agyActive = _agyBusy && now < _agyBusyUntil;
+                bool inFocusMode = (now < _focusSitUntil) || agyActive;
+
+                if (inFocusMode && _state != PetState.Dragging && _state != PetState.Falling && _state != PetState.EdgePeek && _state != PetState.Petting)
+                {
+                    if (_state == PetState.Running || (_skin == PetSkin.Tall && _state != PetState.IdleC) || (_skin == PetSkin.Chibi && _state != PetState.IdleB))
+                    {
+                        EnterFocusSit();
+                    }
+                    if ((activeTyping || agyActive) && now - _lastFocusNoteAt >= 26.0)
+                    {
+                        _lastFocusNoteAt = now;
+                        if (_rng.NextDouble() < 0.35)
+                        {
+                            string line = activeTyping ? _typingLines[_rng.Next(_typingLines.Length)] : "♪";
+                            ShowAmbientBubble(line, IsSymbolBubble(line) ? 1.6 : 2.4);
+                        }
+                    }
+                }
+
+                // Subtle typing rhythm bounce (zero keylogging!)
                 if (_typingReact && _state != PetState.Dragging && _state != PetState.Falling && _state != PetState.EdgePeek)
                 {
                     _typingJumpCooldown -= dt;
@@ -1381,21 +1665,19 @@ namespace HakimiPet
                     int kps = GetKeysPerSecond();
                     if (kps >= 3 && _typingJumpCooldown <= 0)
                     {
-                        _typingJumpCooldown = 0.28;
-                        _landingSquash = 0.07f;
-                        if (kps >= 6)
+                        _typingJumpCooldown = 0.34;
+                        _landingSquash = 0.045f;
+                        if (kps >= 6 && _typingBubbleCooldown <= 0)
                         {
-                            SpawnStarDust(2);
-                            if (_typingBubbleCooldown <= 0)
-                            {
-                                _typingBubbleCooldown = 14.0;
-                                ShowBubble(_typingLines[_rng.Next(_typingLines.Length)], 2.8);
-                            }
+                            _typingBubbleCooldown = 32.0;
+                            string line = _typingLines[_rng.Next(_typingLines.Length)];
+                            ShowAmbientBubble(line, IsSymbolBubble(line) ? 1.6 : 2.4);
                         }
                     }
                 }
 
-                StepAnimation(dt);
+                CheckCursorBehaviors(now, dt);
+                StepAnimation(dt, inFocusMode);
                 RenderAndPosition();
             }
             catch (Exception ex)
@@ -1415,17 +1697,49 @@ namespace HakimiPet
                     : _runwayLeft + span * (0.05f + (float)_rng.NextDouble() * 0.30f);
             }
             _targetX = Math.Max(_runwayLeft, Math.Min(_runwayRight, candidate));
-            _facing = _targetX >= _worldX ? 1f : -1f;
+            float nextFacing = _targetX >= _worldX ? 1f : -1f;
+            if (nextFacing != _facing)
+            {
+                // Natural brief pause before turning around
+                _turnPauseTimer = 0.18 + _rng.NextDouble() * 0.14;
+                _facing = nextFacing;
+            }
+            float nightFactor = IsLateNight() ? 0.80f : 1.0f;
             _speed = (_skin == PetSkin.Tall
-                ? (96f + (float)_rng.NextDouble() * 52f)
-                : (85f + (float)_rng.NextDouble() * 47f)) * _dpiScale;
+                ? (92f + (float)_rng.NextDouble() * 44f)
+                : (82f + (float)_rng.NextDouble() * 40f)) * _dpiScale * nightFactor;
+            _moveVelX = 0f;
             _state = PetState.Running;
-            _stateTimer = 2.6 + _rng.NextDouble() * 3.2;
+            _stateTimer = (IsLateNight() ? 2.0 : 2.6) + _rng.NextDouble() * 2.8;
         }
 
         private void PickNextIdle()
         {
+            _moveVelX = 0f;
             double roll = _rng.NextDouble();
+            bool night = IsLateNight();
+            if (night)
+            {
+                // Late night: ~65% sit/doze
+                if (roll < 0.65)
+                {
+                    _state = PetState.IdleC;
+                    _stateTimer = _skin == PetSkin.Tall ? (4.0 + _rng.NextDouble() * 3.0) : (5.5 + _rng.NextDouble() * 4.0);
+                    _sleepZTimer = 0.25;
+                }
+                else if (roll < 0.85)
+                {
+                    _state = PetState.IdleB;
+                    _stateTimer = 2.6 + _rng.NextDouble() * 2.0;
+                }
+                else
+                {
+                    _state = PetState.IdleA;
+                    _stateTimer = 2.0 + _rng.NextDouble() * 1.6;
+                }
+                return;
+            }
+
             if (roll < 0.34)
             {
                 _state = PetState.IdleA;
@@ -1444,9 +1758,9 @@ namespace HakimiPet
             }
         }
 
-        private void StepAnimation(float dt)
+        private void StepAnimation(float dt, bool inFocusMode)
         {
-            _breathPhase += dt * 3.0;
+            _breathPhase += dt * 1.0; // Natural ~3.5s breath cycle in Render
             if (_bubbleRemaining > 0) _bubbleRemaining = Math.Max(0, _bubbleRemaining - dt);
             if (_landingSquash > 0) _landingSquash = Math.Max(0, _landingSquash - dt * 0.45f);
 
@@ -1470,11 +1784,16 @@ namespace HakimiPet
                 if (_worldY >= _runwayGroundY)
                 {
                     _worldY = _runwayGroundY;
-                    if (_vy > 320f * _dpiScale)
+                    if (_vy > 280f * _dpiScale)
                     {
-                        _landingSquash = 0.14f;
-                        ShowBubble(_landLines[_rng.Next(_landLines.Length)], 2.0);
+                        _landingSquash = 0.13f;
+                        SpawnStarDust(1 + _rng.Next(0, 2)); // Faint 1~2 sparkles on landing
+                        if (_pendingDropHeight > 120f * _dpiScale && _rng.NextDouble() < 0.45)
+                        {
+                            ShowBubble(_landLines[_rng.Next(_landLines.Length)], 1.8);
+                        }
                     }
+                    _pendingDropHeight = 0f;
                     _vy = 0f;
                     _vx = 0f;
                     _tiltAngle = 0f;
@@ -1484,7 +1803,7 @@ namespace HakimiPet
             else if (_state == PetState.Petting)
             {
                 _stateTimer -= dt;
-                _tiltAngle = (float)Math.Sin(_breathPhase * 2.8) * 3.5f;
+                _tiltAngle = (float)Math.Sin(_breathPhase * 7.5) * 3.0f;
                 if (_stateTimer <= 0)
                 {
                     _tiltAngle = 0f;
@@ -1498,59 +1817,97 @@ namespace HakimiPet
             }
             else if (!_paused)
             {
-                _tiltAngle += (0f - _tiltAngle) * Math.Min(1f, dt * 10f);
+                if (_dizzyTimer > 0)
+                {
+                    _tiltAngle = (float)Math.Sin(_breathPhase * 12.0) * 5.0f;
+                }
                 _stateTimer -= dt;
 
                 if (_state == PetState.Running)
                 {
-                    _runAnimTime += dt;
-                    if (_runAnimTime >= 0.135)
+                    if (_turnPauseTimer > 0)
                     {
-                        _runAnimTime -= 0.135;
-                        _runCycleIdx = (_runCycleIdx + 1) % _runSeq.Length;
-                    }
-
-                    float dx = _targetX - _worldX;
-                    float step = _speed * dt;
-                    if (Math.Abs(dx) <= step)
-                    {
-                        _worldX = _targetX;
-                        PickNextIdle();
+                        _turnPauseTimer -= dt;
+                        _moveVelX *= (float)Math.Pow(0.02, dt);
+                        _tiltAngle += (0f - _tiltAngle) * Math.Min(1f, dt * 10f);
                     }
                     else
                     {
-                        _facing = dx > 0 ? 1f : -1f;
-                        _worldX += _facing * step;
-                        if (_stateTimer <= 0) PickNextIdle();
-                    }
+                        float dx = _targetX - _worldX;
+                        float absDx = Math.Abs(dx);
+                        float dir = dx >= 0 ? 1f : -1f;
+                        _facing = dir;
 
-                    _dustTimer -= dt;
-                    if (_dustTimer <= 0)
-                    {
-                        _dustTimer = 0.13 + _rng.NextDouble() * 0.10;
-                        SpawnStarDust(1);
+                        // Smooth ease-out braking within 55px of target
+                        float brakeRadius = 55f * _dpiScale;
+                        float targetSpeed = absDx < brakeRadius
+                            ? _speed * Math.Max(0.22f, absDx / brakeRadius)
+                            : _speed;
+                        float desiredVel = dir * targetSpeed;
+
+                        // Smooth start acceleration (~0.25s) and gentle deceleration
+                        float accelRate = Math.Min(1f, dt * 4.8f);
+                        _moveVelX += (desiredVel - _moveVelX) * accelRate;
+
+                        float step = _moveVelX * dt;
+                        float speedRatio = _speed > 1f ? Math.Min(1f, Math.Abs(_moveVelX) / _speed) : 0f;
+
+                        // Subtle forward lean while moving, gentle settle when braking
+                        float targetLean = (_dizzyTimer > 0)
+                            ? (float)Math.Sin(_breathPhase * 12.0) * 5.0f
+                            : (dir * speedRatio * (absDx < brakeRadius ? 0.6f : 2.1f));
+                        _tiltAngle += (targetLean - _tiltAngle) * Math.Min(1f, dt * 9f);
+
+                        _runAnimTime += dt * (0.65 + 0.45 * speedRatio);
+                        if (_runAnimTime >= 0.135)
+                        {
+                            _runAnimTime -= 0.135;
+                            int prevIdx = _runSeq[_runCycleIdx];
+                            _runCycleIdx = (_runCycleIdx + 1) % _runSeq.Length;
+                            // Occasional faint sparkle only at peak hop
+                            if (_runSeq[_runCycleIdx] == 1 && prevIdx != 1 && _rng.NextDouble() < 0.22)
+                            {
+                                SpawnStarDust(1);
+                            }
+                        }
+
+                        if (absDx <= Math.Max(2.5f * _dpiScale, Math.Abs(step)))
+                        {
+                            _worldX = _targetX;
+                            _moveVelX = 0f;
+                            PickNextIdle();
+                        }
+                        else
+                        {
+                            _worldX += step;
+                            if (_stateTimer <= 0) PickNextIdle();
+                        }
                     }
                 }
                 else
                 {
+                    if (_dizzyTimer <= 0)
+                    {
+                        _tiltAngle += (0f - _tiltAngle) * Math.Min(1f, dt * 10f);
+                    }
                     if (_skin == PetSkin.Chibi && _state == PetState.IdleC)
                     {
                         _sleepZTimer -= dt;
                         if (_sleepZTimer <= 0)
                         {
-                            _sleepZTimer = 0.95;
+                            _sleepZTimer = 1.05;
                             _sleepZs.Add(new SleepZ
                             {
                                 X = 26f * _dpiScale + (float)_rng.NextDouble() * 10f * _dpiScale,
                                 Y = -(92f * _petScale) * _dpiScale,
                                 Life = 0,
                                 MaxLife = 2.0f,
-                                Size = 12f * _dpiScale
+                                Size = 11.5f * _dpiScale
                             });
                         }
                     }
 
-                    if (_stateTimer <= 0) PickNextRun();
+                    if (!inFocusMode && _stateTimer <= 0) PickNextRun();
                 }
             }
 
@@ -1662,39 +2019,56 @@ namespace HakimiPet
                 float rawW = sp.Width * drawScale;
                 float rawH = sp.Height * drawScale;
 
-                // Subtle squash/stretch on landing or typing bounce
+                // Subtle squash/stretch on landing + feet-anchored gentle breathing (no floating!)
                 float sx = 1f + _landingSquash * 0.65f;
                 float sy = 1f - _landingSquash * 0.85f;
-                float drawW = rawW * sx;
-                float drawH = rawH * sy;
-
                 float yOffset = 0f;
                 if (_state == PetState.Running && !_paused)
                 {
                     int idx = _runSeq[_runCycleIdx];
-                    float hop = _skin == PetSkin.Tall ? -9f : -7f;
-                    yOffset = (idx == 1 ? hop : -1f) * _dpiScale * _petScale;
+                    float hop = _skin == PetSkin.Tall ? -7.5f : -6f;
+                    yOffset = (_turnPauseTimer > 0 ? 0f : (idx == 1 ? hop : -1f)) * _dpiScale * _petScale;
                 }
-                else if (_state == PetState.IdleA || _state == PetState.IdleB)
+                else if (_state == PetState.IdleA || _state == PetState.IdleB || _state == PetState.IdleC || _state == PetState.Petting)
                 {
-                    yOffset = (float)Math.Sin(_breathPhase * 1.3) * 1.6f * _dpiScale;
+                    // Natural ~3.5s breath anchored strictly at feet
+                    float breath = (float)Math.Sin(_breathPhase * 1.8);
+                    sy *= (1f + 0.015f * breath);
+                    sx *= (1f - 0.006f * breath);
                 }
 
-                // Ground contact shadow (fade out when high in the air)
-                if (_state != PetState.Dragging && _state != PetState.EdgePeek && _state != PetState.Falling)
+                float drawW = rawW * sx;
+                float drawH = rawH * sy;
+
+                // Soft neutral-gray radial ground contact shadow (fades with height)
+                if (_state != PetState.Dragging && _state != PetState.EdgePeek)
                 {
-                    bool isSitting = (_skin == PetSkin.Tall && _state == PetState.IdleC)
-                                  || (_skin == PetSkin.Chibi && (_state == PetState.IdleB || _state == PetState.IdleC));
-                    float baseShadowW = _skin == PetSkin.Tall ? (isSitting ? 96f : 62f) : (isSitting ? 86f : 72f);
-                    float shadowW = Math.Max(28f, baseShadowW * _petScale * _dpiScale + yOffset * 1.1f);
-                    float shadowH = 9f * _petScale * _dpiScale;
-                    using (SolidBrush sb = new SolidBrush(Color.FromArgb(52, 99, 102, 241)))
+                    float airHeight = Math.Max(0f, _runwayGroundY - _worldY);
+                    float airFade = Math.Max(0f, 1f - airHeight / (150f * _dpiScale));
+                    if (airFade > 0.04f)
                     {
-                        g.FillEllipse(sb, localFeetX - shadowW / 2f, localFeetY - shadowH / 2f, shadowW, shadowH);
+                        bool isSitting = (_skin == PetSkin.Tall && _state == PetState.IdleC)
+                                      || (_skin == PetSkin.Chibi && (_state == PetState.IdleB || _state == PetState.IdleC));
+                        float baseShadowW = _skin == PetSkin.Tall ? (isSitting ? 94f : 62f) : (isSitting ? 84f : 68f);
+                        float hopShrink = 1f + Math.Min(0f, yOffset) / (48f * _dpiScale * _petScale);
+                        float shadowW = Math.Max(26f, baseShadowW * _petScale * _dpiScale * Math.Max(0.72f, hopShrink) * (0.75f + 0.25f * airFade));
+                        float shadowH = Math.Max(6f, 10.5f * _petScale * _dpiScale * (0.8f + 0.2f * airFade));
+                        RectangleF shRect = new RectangleF(localFeetX - shadowW / 2f, localFeetY - shadowH / 2f, shadowW, shadowH);
+                        using (GraphicsPath shPath = new GraphicsPath())
+                        {
+                            shPath.AddEllipse(shRect);
+                            using (PathGradientBrush pgb = new PathGradientBrush(shPath))
+                            {
+                                int centerAlpha = Math.Max(0, Math.Min(64, (int)(62 * airFade * Math.Max(0.55f, hopShrink))));
+                                pgb.CenterColor = Color.FromArgb(centerAlpha, 18, 20, 28);
+                                pgb.SurroundColors = new Color[] { Color.FromArgb(0, 18, 20, 28) };
+                                g.FillPath(pgb, shPath);
+                            }
+                        }
                     }
                 }
 
-                // Draw starlight dust trail (convert world coords into local overlay coords)
+                // Draw faint starlight dust sparkles (convert world coords into local overlay coords)
                 foreach (StarDust p in _particles)
                 {
                     float lx = p.X - _winX;
@@ -1710,11 +2084,11 @@ namespace HakimiPet
                     }
                     using (SolidBrush cb = new SolidBrush(Color.FromArgb(a, 255, 255, 255)))
                     {
-                        g.FillEllipse(cb, lx - r * 0.22f, ly - r * 0.22f, r * 0.44f, r * 0.44f);
+                        g.FillEllipse(cb, lx - r * 0.20f, ly - r * 0.20f, r * 0.40f, r * 0.40f);
                     }
                 }
 
-                // Draw Hakimi sprite with optional pendulum tilt when dragged / patted
+                // Draw Hakimi sprite with optional pendulum tilt when dragged / patted / turning
                 GraphicsState gs = g.Save();
                 float pivotX = localFeetX;
                 float pivotY = _state == PetState.Dragging ? (localFeetY - drawH * 0.85f) : localFeetY;
@@ -1723,6 +2097,32 @@ namespace HakimiPet
                 g.TranslateTransform(-pivotX, -pivotY);
                 g.DrawImage(sp, new RectangleF(localFeetX - drawW / 2f, localFeetY - drawH + yOffset, drawW, drawH));
                 g.Restore(gs);
+
+                // Draw lightweight spinning dizzy halo when shaken
+                if (_dizzyTimer > 0)
+                {
+                    float dizzyFade = Math.Min(1f, _dizzyTimer / 0.5f);
+                    int da = (int)(185 * dizzyFade);
+                    float hx = localFeetX;
+                    float hy = localFeetY - drawH + yOffset - 8f * _dpiScale;
+                    float rx = 20f * _dpiScale * _petScale;
+                    float ry = 5.5f * _dpiScale * _petScale;
+                    using (Pen dp = new Pen(Color.FromArgb(da, 120, 125, 145), Math.Max(1.2f, 1.5f * _dpiScale)))
+                    {
+                        g.DrawEllipse(dp, hx - rx, hy - ry, rx * 2f, ry * 2f);
+                    }
+                    for (int k = 0; k < 2; k++)
+                    {
+                        double ang = _breathPhase * 7.0 + k * Math.PI;
+                        float dxDot = hx + (float)Math.Cos(ang) * rx;
+                        float dyDot = hy + (float)Math.Sin(ang) * ry;
+                        float dotR = 3.2f * _dpiScale;
+                        using (SolidBrush db = new SolidBrush(Color.FromArgb(da, 250, 204, 21)))
+                        {
+                            g.FillEllipse(db, dxDot - dotR, dyDot - dotR, dotR * 2f, dotR * 2f);
+                        }
+                    }
+                }
 
                 // Draw floating heart particles
                 foreach (HeartParticle h in _hearts)
@@ -1738,61 +2138,94 @@ namespace HakimiPet
                 {
                     float t = z.Life / z.MaxLife;
                     float alphaWave = t < 0.25f ? (t / 0.25f) : (1f - (t - 0.25f) / 0.75f);
-                    int a = Math.Max(0, Math.Min(220, (int)(alphaWave * 215)));
-                    float fontSize = z.Size * (0.75f + t * 0.55f);
+                    int a = Math.Max(0, Math.Min(195, (int)(alphaWave * 190)));
+                    float fontSize = z.Size * (0.75f + t * 0.50f);
                     using (Font f = new Font("Segoe UI", Math.Max(7f, fontSize), FontStyle.Bold, GraphicsUnit.Pixel))
-                    using (SolidBrush zb = new SolidBrush(Color.FromArgb(a, 196, 181, 253)))
+                    using (SolidBrush zb = new SolidBrush(Color.FromArgb(a, 148, 163, 184)))
                     {
                         g.DrawString("z", f, zb, localFeetX + z.X, localFeetY + z.Y);
                     }
                 }
 
-                // Draw sleek frosted speech bubble above Hakimi's head
+                // Draw clean Apple-style light frosted speech bubble / mini comic pill
                 if (_bubbleRemaining > 0 && !string.IsNullOrEmpty(_bubbleText))
                 {
+                    double elapsed = _bubbleTotal - _bubbleRemaining;
                     float fade = 1f;
-                    if (_bubbleRemaining < 0.45) fade = (float)(_bubbleRemaining / 0.45);
-                    else if (_bubbleTotal - _bubbleRemaining < 0.16) fade = (float)((_bubbleTotal - _bubbleRemaining) / 0.16);
-                    int bgA = (int)(228 * fade);
-                    int bdA = (int)(165 * fade);
-                    int txA = (int)(248 * fade);
+                    if (_bubbleRemaining < 0.35) fade = (float)(_bubbleRemaining / 0.35);
+                    else if (elapsed < 0.14) fade = (float)(elapsed / 0.14);
 
-                    using (Font bf = new Font("Microsoft YaHei UI", 12f * _dpiScale, FontStyle.Regular, GraphicsUnit.Pixel))
+                    // Pop-in ease scale (0.86 -> 1.0 over 0.16s)
+                    float popScale = 1f;
+                    if (elapsed < 0.16)
+                    {
+                        float p = (float)(elapsed / 0.16);
+                        float ease = 1f - (1f - p) * (1f - p);
+                        popScale = 0.86f + 0.14f * ease;
+                    }
+
+                    bool isMini = IsSymbolBubble(_bubbleText);
+                    int shA = (int)(26 * fade);
+                    int bgA = (int)(242 * fade);
+                    int bdA = (int)(28 * fade);
+                    int txA = (int)(232 * fade);
+
+                    float fontPx = (isMini ? 13f : 12f) * _dpiScale;
+                    using (Font bf = new Font("Microsoft YaHei UI", fontPx, isMini ? FontStyle.Bold : FontStyle.Regular, GraphicsUnit.Pixel))
                     {
                         SizeF ts = g.MeasureString(_bubbleText, bf);
-                        float padX = 12f * _dpiScale;
-                        float padY = 6f * _dpiScale;
-                        float bw = Math.Min(_winW - 14f * _dpiScale, ts.Width + padX * 2f);
-                        float bh = ts.Height + padY * 2f;
+                        float padX = (isMini ? 8f : 12f) * _dpiScale;
+                        float padY = (isMini ? 4f : 5.5f) * _dpiScale;
+                        float bw = Math.Min(_winW - 14f * _dpiScale, Math.Max((isMini ? 26f : 44f) * _dpiScale, ts.Width + padX * 2f));
+                        float bh = Math.Max(22f * _dpiScale, ts.Height + padY * 2f);
                         float bx = Math.Max(7f * _dpiScale, Math.Min(_winW - bw - 7f * _dpiScale, localFeetX - bw / 2f));
-                        float by = Math.Max(6f * _dpiScale, localFeetY - drawH + yOffset - bh - 12f * _dpiScale);
+                        float by = Math.Max(6f * _dpiScale, localFeetY - drawH + yOffset - bh - (_dizzyTimer > 0 ? 22f : 11f) * _dpiScale);
 
+                        float bCx = bx + bw / 2f;
+                        float bCy = by + bh;
+                        GraphicsState bgs = g.Save();
+                        g.TranslateTransform(bCx, bCy);
+                        g.ScaleTransform(popScale, popScale);
+                        g.TranslateTransform(-bCx, -bCy);
+
+                        float radius = isMini ? (bh / 2f) : (12f * _dpiScale);
                         RectangleF rect = new RectangleF(bx, by, bw, bh);
-                        using (GraphicsPath path = RoundedRect(rect, 11f * _dpiScale))
-                        using (SolidBrush bg = new SolidBrush(Color.FromArgb(bgA, 28, 25, 48)))
-                        using (Pen pen = new Pen(Color.FromArgb(bdA, 155, 135, 245), Math.Max(1f, 1.2f * _dpiScale)))
+                        RectangleF shadowRect = new RectangleF(bx, by + 2f * _dpiScale, bw, bh);
+
+                        using (GraphicsPath shPath = RoundedRect(shadowRect, radius))
+                        using (SolidBrush shb = new SolidBrush(Color.FromArgb(shA, 0, 0, 0)))
+                        {
+                            g.FillPath(shb, shPath);
+                        }
+
+                        // Speech pointer triangle
+                        float triX = Math.Max(bx + 12f * _dpiScale, Math.Min(bx + bw - 12f * _dpiScale, localFeetX));
+                        float triW = 4.5f * _dpiScale;
+                        float triH = 5.5f * _dpiScale;
+                        PointF[] tri = new PointF[] {
+                            new PointF(triX - triW, by + bh - 1f),
+                            new PointF(triX + triW, by + bh - 1f),
+                            new PointF(triX, by + bh + triH)
+                        };
+
+                        using (GraphicsPath path = RoundedRect(rect, radius))
+                        using (SolidBrush bg = new SolidBrush(Color.FromArgb(bgA, 255, 255, 255)))
+                        using (Pen pen = new Pen(Color.FromArgb(bdA, 0, 0, 0), Math.Max(1f, 1.0f * _dpiScale)))
                         {
                             g.FillPath(bg, path);
                             g.DrawPath(pen, path);
-                        }
-
-                        // Tiny speech pointer triangle
-                        float triX = Math.Max(bx + 14f * _dpiScale, Math.Min(bx + bw - 14f * _dpiScale, localFeetX));
-                        PointF[] tri = new PointF[] {
-                            new PointF(triX - 5f * _dpiScale, by + bh - 1f),
-                            new PointF(triX + 5f * _dpiScale, by + bh - 1f),
-                            new PointF(triX, by + bh + 6f * _dpiScale)
-                        };
-                        using (SolidBrush bg = new SolidBrush(Color.FromArgb(bgA, 28, 25, 48)))
-                        {
                             g.FillPolygon(bg, tri);
+                            g.DrawLine(pen, tri[0], tri[2]);
+                            g.DrawLine(pen, tri[1], tri[2]);
                         }
 
-                        using (SolidBrush tb = new SolidBrush(Color.FromArgb(txA, 244, 242, 255)))
+                        using (SolidBrush tb = new SolidBrush(Color.FromArgb(txA, 28, 28, 34)))
                         using (StringFormat sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter })
                         {
                             g.DrawString(_bubbleText, bf, tb, rect, sf);
                         }
+
+                        g.Restore(bgs);
                     }
                 }
 

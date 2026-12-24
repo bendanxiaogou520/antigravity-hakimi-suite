@@ -26,10 +26,11 @@
 
 | Experience | Static `/theme` Wallpaper | With `antigravity-hakimi-suite` |
 | :--- | :--- | :--- |
-| **Desktop presence** | Stuck behind chat text; stretches or crops on tall windows | True topmost `UpdateLayeredWindow` overlay (`~40 KB` native `.exe`), transparent pixels click-through |
+| **Desktop presence** | Stuck behind chat text; stretches or crops on tall windows | True topmost `UpdateLayeredWindow` overlay (`~45 KB` native `.exe`), transparent pixels click-through |
 | **Two styles anytime** | Locked to one static sprite | Instant hot-switch between **5.5-head Tall Anime** and **2.3-head Chibi** (double-click tray icon) |
-| **Playful physics** | Zero interaction | Headpats with hearts, full-screen drag with pendulum tilt, gravity drop, and screen-edge peeking |
-| **Agent awareness** | Blind to what the AI is doing | Zero-token `hooks.json` bridge displays frosted tsundere status bubbles on `PreToolUse` / `Stop` |
+| **Organic motion** | Rigid sticker sliding | Feet-anchored gentle breathing, ease-out braking, turn pauses, soft radial contact shadow & restrained sparkles |
+| **Playful physics** | Zero interaction | Headpats (plus hover-pat & shy sidestep), drag with pendulum tilt & shake-dizzy halo, gravity drop, screen-edge peeking |
+| **Natural presence** | Blind or spammy AI templates | Zero-token `hooks.json` bridge with throttled comic symbols (`?`/`!`/`…`/`♪`), light frosted pills, late-night rhythm & focus sit-along |
 | **Legible workspace** | Heavy center backgrounds hurt code readability | **Hakimi Starlight** Light & Dark watercolor/nebula borders keep center prose & code crystal clear |
 
 ## How It Works
@@ -38,14 +39,14 @@
 flowchart LR
   A["Antigravity Focused"] --> B["Patrol Above Composer<br/>(5.5-head / 2.3-head)"]
   C["Other App / Desktop"] --> D["Drop to Taskbar Runway<br/>(Fullscreen Auto-Hide)"]
-  E["PreToolUse / Stop Hook"] --> F["pet_hook.py (Zero Token)<br/>state.json"] --> G["Frosted Tsundere Bubble"]
+  E["PreToolUse / Stop Hook"] --> F["pet_hook.py (Zero Token)<br/>state.json (Throttled)"] --> G["Light Frosted Comic Pill"]
   H["Click / Drag / Type"] --> I["Headpat Hearts · Gravity Drop<br/>Edge Peek · Rhythm Bounce"]
 ```
 
 ## Quick Start (One-Command Install)
 
 ### Option A — Prebuilt Release ZIP (Recommended)
-1. Download `antigravity-hakimi-suite-v1.1.0-win-x64.zip` from **[Releases](https://github.com/bendanxiaogou520/antigravity-hakimi-suite/releases/latest)** and extract it.
+1. Download `antigravity-hakimi-suite-v2.0.0-win-x64.zip` from **[Releases](https://github.com/bendanxiaogou520/antigravity-hakimi-suite/releases/latest)** and extract it.
 2. Run PowerShell in the extracted folder:
    ```powershell
    powershell -ExecutionPolicy Bypass -File .\install.ps1
@@ -98,7 +99,7 @@ antigravity-hakimi-suite/
 
 - **Does typing rhythm bounce log what I type?** Never. The low-level keyboard hook records millisecond timestamps only in a 1-second sliding window to measure cadence — it never reads key codes or characters.
 - **Will it block clicks or get in the way during games?** Transparent pixels are naturally click-through; fullscreen games and videos trigger automatic hiding; you can also toggle **Click-through focus mode** anytime.
-- **What's new in `v1.1.0`?** Both skins now include dedicated HD **`drag.png`** (pouting/kicking while lifted) and **`pet.png`** (shy smiling headpat reaction) sprites!
+- **What's new in `v2.0.0`?** Major "de-AI-ified" companion overhaul keeping both original 8-frame HD skins: feet-anchored 3.5s breathing, ease-in/out acceleration & braking with brief turn pauses, soft neutral-gray radial contact shadow, restrained pale sparkles only on hops/landings, Apple-style light frosted comic bubbles (compact pill mode for symbols + pop-in easing), 70% minimal symbols / 30% relaxed natural lines with 28–45s anti-spam throttling, late-night sleepy schedule, delayed curious cursor gaze, hover-pat & rapid-pat shy sidestep, shake-to-dizzy spinning halo, and quiet seated focus companion mode while typing or while Antigravity is busy!
 
 ## Companion Project
 

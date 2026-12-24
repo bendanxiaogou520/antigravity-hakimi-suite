@@ -10,21 +10,51 @@ from pathlib import Path
 BASE_DIR = Path(__file__).resolve().parent
 STATE_PATH = BASE_DIR / "state.json"
 TMP_PATH = BASE_DIR / "state.json.tmp"
+THROTTLE_SECONDS = 28.0
+STOP_MIN_GAP_SECONDS = 12.0
+
+
+def load_prev_state() -> dict:
+    try:
+        if STATE_PATH.exists():
+            data = json.loads(STATE_PATH.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                return data
+    except Exception:
+        pass
+    return {}
 
 
 def pick_pre_tool_text(tool_name: str) -> str:
+    # 75% minimal comic symbols, 25% relaxed natural short words (zero AI tsundere tropes)
+    if random.random() < 0.75:
+        t = (tool_name or "").lower()
+        if any(k in t for k in ("read_file", "read_slices", "search", "list_", "outline")):
+            return random.choice(["…", "· · ·", "…"])
+        if any(k in t for k in ("run_command", "run_checks")):
+            return random.choice(["!", "…", "!"])
+        if "ask_question" in t:
+            return "?"
+        if any(k in t for k in ("edit_file", "write_file", "apply_edits")):
+            return random.choice(["♪", "…"])
+        return random.choice(["…", "· · ·"])
+
     t = (tool_name or "").lower()
     if any(k in t for k in ("read_file", "read_slices", "search", "list_", "outline")):
-        return random.choice(["翻翻你的文件…", "在帮你查资料呢，别催～", "哼，这点资料小菜一碟"])
+        return random.choice(["看下这个", "找找看", "翻一翻"])
     if any(k in t for k in ("edit_file", "write_file", "apply_edits")):
-        return random.choice(["在帮你改代码呢，等着！", "哼，看本小姐妙手改代码～", "别吵，正在认真敲字呢"])
+        return random.choice(["改点东西", "写着呢", "调一下"])
     if any(k in t for k in ("run_command", "run_checks")):
-        return random.choice(["跑一下命令看看…", "祈祷别报错吧笨蛋～", "启动终端啦，盯紧屏幕"])
+        return random.choice(["在跑了", "试一下", "跑个命令"])
     if "ask_question" in t:
-        return random.choice(["喂！快选一个呀！", "在等你拍板呢，发什么呆～"])
-    if any(k in t for k in ("gflow", "image", "browser")):
-        return random.choice(["在帮你折腾素材呢 ✨", "马上好，耐心点嘛～"])
-    return random.choice(["在认真干活呢，别打扰！", "交给我吧，哼～"])
+        return random.choice(["等你选", "看下这里"])
+    return random.choice(["忙着呢", "处理中"])
+
+
+def pick_stop_text() -> str:
+    if random.random() < 0.35:
+        return "♪"
+    return random.choice(["好啦", "弄完了", "搞定", "收工"])
 
 
 def main():
@@ -50,14 +80,35 @@ def main():
     except Exception:
         pass
 
+    now = time.time()
+    prev = load_prev_state()
+    last_bubble_ts = float(prev.get("last_bubble_ts", 0.0) or 0.0)
+
     if event == "stop":
-        text = random.choice(["搞定啦！快夸本小姐 ✨", "忙完咯，还不夸夸我？", "大功告成，哼哼～"])
+        busy = False
+        if now - last_bubble_ts >= STOP_MIN_GAP_SECONDS:
+            text = pick_stop_text()
+            last_bubble_ts = now
+            silent = False
+        else:
+            text = ""
+            silent = True
     else:
-        text = pick_pre_tool_text(tool_name)
+        busy = True
+        if now - last_bubble_ts >= THROTTLE_SECONDS:
+            text = pick_pre_tool_text(tool_name)
+            last_bubble_ts = now
+            silent = False
+        else:
+            text = ""
+            silent = True
 
     payload = {
-        "ts": time.time(),
+        "ts": now,
         "event": event,
+        "busy": busy,
+        "silent": silent,
+        "last_bubble_ts": last_bubble_ts,
         "text": text,
     }
     try:
