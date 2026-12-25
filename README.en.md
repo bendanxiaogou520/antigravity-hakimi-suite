@@ -2,7 +2,7 @@
   <img src="./docs/logo.png" alt="antigravity-hakimi-suite logo" width="108" height="108" />
   <h1>antigravity-hakimi-suite</h1>
   <p><b>4 art styles × 2 proportions (64 HD sprites) · Native Windows desktop pet &amp; animated Starlight theme for Antigravity</b></p>
-  <p>Apple iOS Light floating control card · Zero-injection animated WebP wallpapers · Live agent status bubbles · Zero deps</p>
+  <p>Apple iOS Light floating control card · Original zero-lag 1080p static wallpapers · Interactive toys & music beat dance · Affinity leveling · Zero deps</p>
 
   <p>
     <a href="https://github.com/bendanxiaogou520/antigravity-hakimi-suite/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/bendanxiaogou520/antigravity-hakimi-suite/ci.yml?style=flat-square&logo=githubactions&logoColor=white&label=CI" alt="CI Status" /></a>
@@ -36,7 +36,7 @@
 | **Playful physics** | Zero interaction | Headpats (plus hover-pat & shy sidestep), drag with pendulum tilt & shake-dizzy halo, gravity drop, screen-edge peeking |
 | **Control panel** | Dated gray WinForms context menus | **Apple iOS Light floating card**: Win11 rounded corners, 4 real skin thumbnails, live scale/offset sliders &amp; iOS switches |
 | **Natural presence** | Blind or spammy AI templates | Zero-token `hooks.json` live phase bubbles (reading/editing/running/done ✓), throttled &amp; late-night rhythm |
-| **Legible workspace** | Cluttered CDP injection or unreadable wallpapers | **Hakimi Starlight** official animated WebP wallpapers (Dark cosmos + Light pearl mist), zero injection, clean native composer |
+| **Legible workspace** | Cluttered CDP injection or unreadable wallpapers | **Hakimi Starlight** 100% original 1080p Japanese hand-drawn static WebPs (~155 KB), 120Hz zero-lag, clean native composer |
 
 ## How It Works
 
@@ -51,7 +51,7 @@ flowchart LR
 ## Quick Start (One-Command Install)
 
 ### Option A — Prebuilt Release ZIP (Recommended)
-1. Download `antigravity-hakimi-suite-v3.0.0-win-x64.zip` from **[Releases](https://github.com/bendanxiaogou520/antigravity-hakimi-suite/releases/latest)** and extract it.
+1. Download `antigravity-hakimi-suite-v3.1.0-win-x64.zip` from **[Releases](https://github.com/bendanxiaogou520/antigravity-hakimi-suite/releases/latest)** and extract it.
 2. Run PowerShell in the extracted folder:
    ```powershell
    powershell -ExecutionPolicy Bypass -File .\install.ps1

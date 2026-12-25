@@ -2,7 +2,7 @@
   <img src="./docs/logo.png" alt="antigravity-hakimi-suite logo" width="108" height="108" />
   <h1>antigravity-hakimi-suite</h1>
   <p><b>哈基米（Gemini 娘）原生 Windows 互动桌宠 &amp; Hakimi Starlight 动态星空主题套件 · 4 套画风 × 双形态（共 64 张高清帧）</b></p>
-  <p>苹果 iOS 浅色悬浮控制卡片 · 零注入原生动态 WebP 星海壁纸 · 实时工作状态气泡 · 零依赖秒启</p>
+  <p>苹果 iOS 浅色悬浮控制卡片 · 100% 原创零卡顿静态手绘壁纸 · 逗猫棒/投喂/听歌律动 · 亲密度养成 · 零依赖秒启</p>
 
   <p>
     <a href="https://github.com/bendanxiaogou520/antigravity-hakimi-suite/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/bendanxiaogou520/antigravity-hakimi-suite/ci.yml?style=flat-square&logo=githubactions&logoColor=white&label=CI" alt="CI Status" /></a>
@@ -36,7 +36,7 @@
 | **互动细节** | 没有任何互动 | 摸头/悬停轻晃摸头（连摸害羞微躲）、拖拽钟摆（猛晃晕圈）、松手重力掉落、贴边探头 |
 | **控制面板** | 老旧系统右键灰白菜单，调参层层嵌套 | **苹果 iOS 浅色悬浮控制卡片**：Win11 原生圆角、`#F2F2F7` 分组白卡、4 套画风真缩略图、实时滑块与 iOS 拨动开关 |
 | **克制陪伴** | 刷屏 AI 傲娇套话 | 零 Token `hooks.json` 实时阶段气泡（看文件/改代码/跑命令/搞定 ✓）+ 防刷屏节流 + 深夜作息 |
-| **阅读护眼** | 花哨 CDP 注入挡字或改坏输入框 | **Hakimi Starlight** 官方原生动态星海 WebP（深色原貌 + 浅色柔光雾面），零注入不改动输入框 |
+| **阅读护眼** | 花哨 CDP 注入挡字或改坏输入框 | **Hakimi Starlight** 100% 原创 1080p 清新日系手绘静态 WebP（~155 KB），120Hz 零卡顿不挡字 |
 
 ## 工作流程
 
@@ -51,7 +51,7 @@ flowchart LR
 ## 一键安装（Windows 10 / 11）
 
 ### 方式一：下载成品包直装（推荐）
-1. 前往 **[Releases](https://github.com/bendanxiaogou520/antigravity-hakimi-suite/releases/latest)** 下载 `antigravity-hakimi-suite-v3.0.0-win-x64.zip` 并解压。
+1. 前往 **[Releases](https://github.com/bendanxiaogou520/antigravity-hakimi-suite/releases/latest)** 下载 `antigravity-hakimi-suite-v3.1.0-win-x64.zip` 并解压。
 2. 在解压目录运行：
    ```powershell
    powershell -ExecutionPolicy Bypass -File .\install.ps1

@@ -7,6 +7,7 @@ using System.Drawing.Imaging;
 using System.Drawing.Text;
 using System.Globalization;
 using System.IO;
+using System.Media;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -223,6 +224,12 @@ namespace HakimiPet
 
         [DllImport("dwmapi.dll")]
         public static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
+
+        [DllImport("user32.dll")]
+        public static extern short GetAsyncKeyState(int vKey);
+
+        public const int VK_ESCAPE = 0x1B;
+        public const int VK_RBUTTON = 0x02;
     }
 
     enum PetSkin
@@ -289,6 +296,39 @@ namespace HakimiPet
         public float Life;
         public float MaxLife;
         public float Size;
+    }
+
+    struct MusicNote
+    {
+        public float X;
+        public float Y;
+        public float Vx;
+        public float Vy;
+        public float Life;
+        public float MaxLife;
+        public float Size;
+        public string Glyph;
+        public Color Color;
+    }
+
+    enum ToyKind
+    {
+        Fish,
+        StarBall
+    }
+
+    class ToyProp
+    {
+        public ToyKind Kind;
+        public float X;
+        public float Y;
+        public float Vx;
+        public float Vy;
+        public float Rotation;
+        public float Spin;
+        public float Age;
+        public int RalliesLeft;
+        public bool Consumed;
     }
 
     class SkinPack : IDisposable
@@ -382,6 +422,31 @@ namespace HakimiPet
         private bool _careBubble = true;
         private bool _autoStart = true;
         private bool _paused = false;
+        private bool _musicReact = true;
+        private bool _soundFx = false;
+        private int _affinityXp = 0;
+
+        // Interactive toys, music meter & enhanced reactions (v3.1)
+        private PetPropsOverlay _propsOverlay;
+        private SystemAudioMeter _audioMeter;
+        private List<ToyProp> _toys = new List<ToyProp>();
+        private List<MusicNote> _musicNotes = new List<MusicNote>();
+        private bool _wandActive = false;
+        private double _wandPounceCooldown = 0;
+        private double _lastClickAt = -100;
+        private float _trickTimer = 0f;
+        private float _earTwitchTimer = 0f;
+        private float _lastDragVy = 0f;
+        private int _lastMouseY = 0;
+        private int _groundBouncesLeft = 0;
+        private double _lastTypingXpAt = -100;
+        private double _nextAudioSampleAt = 0;
+        private float _audioAvg = 0.01f;
+        private float _musicActiveTimer = 0f;
+        private float _musicQuietTimer = 0f;
+        private double _musicBeatPhase = 0;
+        private double _nextMusicNoteAt = 0;
+        private bool _wasRightMouseDown = false;
 
         // Screen/window runway bounds in global physical pixels
         private bool _isShowing = false;
@@ -509,6 +574,44 @@ namespace HakimiPet
             "困了…",
             "早点睡呗"
         };
+        private readonly string[] _pokeEarLines = new string[] {
+            "耳朵痒…",
+            "别戳耳朵",
+            "别捏脸啦",
+            "喂…"
+        };
+        private readonly string[] _pokeBodyLines = new string[] {
+            "干嘛呀",
+            "在呢",
+            "?"
+        };
+        private readonly string[] _trickLines = new string[] {
+            "转个圈 ♪",
+            "看我!",
+            "嘿咻 ♪"
+        };
+        private readonly string[] _fishLines = new string[] {
+            "真香 ♪",
+            "咔嚓咔嚓",
+            "还要!"
+        };
+        private readonly string[] _ballLines = new string[] {
+            "接住!",
+            "看招 ♪",
+            "再来!"
+        };
+        private readonly string[] _throwLines = new string[] {
+            "哇——!",
+            "飞起来了",
+            "好高…"
+        };
+        private static readonly int[] AffinityThresholds = new int[] {
+            0, 40, 100, 190, 320, 500, 750, 1100, 1550, 2100
+        };
+        private static readonly string[] AffinityTitles = new string[] {
+            "初次见面", "桌面邻居", "星光熟客", "贴心搭档", "默契拍档",
+            "星海挚友", "专属猫娘", "心有灵犀", "星光契约", "满级羁绊"
+        };
 
         public PetForm()
         {
@@ -534,6 +637,8 @@ namespace HakimiPet
             _targetX = _worldX + 180f;
 
             InitTrayAndMenu();
+            _propsOverlay = new PetPropsOverlay();
+            _audioMeter = new SystemAudioMeter();
             InstallKeyboardHook();
 
             _clock.Start();
@@ -717,6 +822,9 @@ namespace HakimiPet
                     else if (k == "typingReact" && bool.TryParse(v, out bv)) _typingReact = bv;
                     else if (k == "careBubble" && bool.TryParse(v, out bv)) _careBubble = bv;
                     else if (k == "autoStart" && bool.TryParse(v, out bv)) _autoStart = bv;
+                    else if (k == "musicReact" && bool.TryParse(v, out bv)) _musicReact = bv;
+                    else if (k == "soundFx" && bool.TryParse(v, out bv)) _soundFx = bv;
+                    else if (k == "affinityXp" && int.TryParse(v, out iv)) _affinityXp = Math.Max(0, iv);
                 }
             }
             catch { }
@@ -736,7 +844,10 @@ namespace HakimiPet
                     "clickThrough=" + _clickThrough,
                     "typingReact=" + _typingReact,
                     "careBubble=" + _careBubble,
-                    "autoStart=" + _autoStart
+                    "autoStart=" + _autoStart,
+                    "musicReact=" + _musicReact,
+                    "soundFx=" + _soundFx,
+                    "affinityXp=" + _affinityXp
                 });
             }
             catch { }
@@ -984,6 +1095,131 @@ namespace HakimiPet
         internal bool CurrentAutoStart { get { return _autoStart; } }
         internal bool CurrentPaused { get { return _paused; } }
         internal bool CurrentAgyBusy { get { return _agyBusy; } }
+        internal bool CurrentMusicReact { get { return _musicReact; } }
+        internal bool CurrentSoundFx { get { return _soundFx; } }
+        internal bool CurrentWandActive { get { return _wandActive; } }
+
+        internal void GetAffinityProgress(out int level, out string title, out int curInLevel, out int needInLevel)
+        {
+            level = 1;
+            for (int i = 0; i < AffinityThresholds.Length; i++)
+            {
+                if (_affinityXp >= AffinityThresholds[i]) level = i + 1;
+            }
+            title = AffinityTitles[Math.Min(level - 1, AffinityTitles.Length - 1)];
+            if (level >= AffinityThresholds.Length)
+            {
+                curInLevel = 100;
+                needInLevel = 100;
+            }
+            else
+            {
+                int floorXp = AffinityThresholds[level - 1];
+                int nextXp = AffinityThresholds[level];
+                curInLevel = Math.Max(0, _affinityXp - floorXp);
+                needInLevel = Math.Max(1, nextXp - floorXp);
+            }
+        }
+
+        private void AddAffinity(int delta)
+        {
+            if (delta <= 0) return;
+            int oldLv, c1, n1;
+            string t1;
+            GetAffinityProgress(out oldLv, out t1, out c1, out n1);
+            _affinityXp += delta;
+            int newLv, c2, n2;
+            string t2;
+            GetAffinityProgress(out newLv, out t2, out c2, out n2);
+            SaveConfig();
+            if (_panel != null && _panel.Visible) _panel.RefreshState();
+            if (newLv > oldLv)
+            {
+                SpawnHearts(4);
+                SpawnStarDust(6);
+                ShowBubble("升到 Lv." + newLv + " · " + t2 + " ♪", 3.4);
+                if (_soundFx) SoftSynthSfx.PlayLevelUp();
+            }
+        }
+
+        internal void ToggleWandFromPanel()
+        {
+            _wandActive = !_wandActive;
+            if (_wandActive)
+            {
+                _paused = false;
+                if (_panel != null && _panel.Visible) _panel.Hide();
+                ShowBubble("逗猫棒!", 1.8);
+                if (_soundFx) SoftSynthSfx.PlayPop();
+            }
+            else
+            {
+                ShowBubble("收起来啦", 1.5);
+            }
+            if (_panel != null && _panel.Visible) _panel.RefreshState();
+        }
+
+        internal void SpawnFishFromPanel()
+        {
+            if (_panel != null && _panel.Visible) _panel.Hide();
+            _paused = false;
+            _wandActive = false;
+            float span = Math.Max(120f * _dpiScale, _runwayRight - _runwayLeft);
+            float dir = (_worldX > (_runwayLeft + _runwayRight) * 0.5f) ? -1f : 1f;
+            float dropX = Math.Max(_runwayLeft + 30f * _dpiScale,
+                Math.Min(_runwayRight - 30f * _dpiScale, _worldX + dir * Math.Min(span * 0.42f, 260f * _dpiScale)));
+            _toys.Add(new ToyProp
+            {
+                Kind = ToyKind.Fish,
+                X = dropX,
+                Y = Math.Max(60f * _dpiScale, _runwayGroundY - 260f * _dpiScale),
+                Vx = dir * 45f * _dpiScale,
+                Vy = -110f * _dpiScale,
+                Rotation = -18f,
+                Spin = dir * 180f,
+                Age = 0f,
+                RalliesLeft = 0
+            });
+            ShowBubble("小鱼干!", 1.8);
+            if (_soundFx) SoftSynthSfx.PlayPop();
+        }
+
+        internal void SpawnBallFromPanel()
+        {
+            if (_panel != null && _panel.Visible) _panel.Hide();
+            _paused = false;
+            _wandActive = false;
+            float dir = (_worldX > (_runwayLeft + _runwayRight) * 0.5f) ? -1f : 1f;
+            float dropX = Math.Max(_runwayLeft + 30f * _dpiScale,
+                Math.Min(_runwayRight - 30f * _dpiScale, _worldX + dir * 210f * _dpiScale));
+            _toys.Add(new ToyProp
+            {
+                Kind = ToyKind.StarBall,
+                X = dropX,
+                Y = Math.Max(60f * _dpiScale, _runwayGroundY - 290f * _dpiScale),
+                Vx = dir * (220f + (float)_rng.NextDouble() * 90f) * _dpiScale,
+                Vy = -160f * _dpiScale,
+                Rotation = 0f,
+                Spin = dir * 260f,
+                Age = 0f,
+                RalliesLeft = 3
+            });
+            ShowBubble("星光球!", 1.8);
+            if (_soundFx) SoftSynthSfx.PlayBounce();
+        }
+
+        internal void SetMusicReactFromPanel(bool val)
+        {
+            _musicReact = val;
+            SaveConfig();
+        }
+
+        internal void SetSoundFxFromPanel(bool val)
+        {
+            _soundFx = val;
+            SaveConfig();
+            if (_soundFx) SoftSynthSfx.PlayPop();
+        }
 
         internal Bitmap GetStyleThumbnail(ArtStyle style)
         {
@@ -1230,6 +1466,8 @@ namespace HakimiPet
                 _isDragMoved = false;
                 _mouseDownScreen = Cursor.Position;
                 _lastMouseX = _mouseDownScreen.X;
+                _lastMouseY = _mouseDownScreen.Y;
+                _lastDragVy = 0f;
                 _lastDragSample = _clock.Elapsed.TotalSeconds;
                 _dragOffsetFromFeet = new Point(
                     (int)Math.Round(_worldX - _mouseDownScreen.X),
@@ -1267,7 +1505,9 @@ namespace HakimiPet
                 double now = _clock.Elapsed.TotalSeconds;
                 double dt = Math.Max(0.01, now - _lastDragSample);
                 float mvx = (float)((cur.X - _lastMouseX) / dt);
+                float mvy = (float)((cur.Y - _lastMouseY) / dt);
                 _lastMouseX = cur.X;
+                _lastMouseY = cur.Y;
                 _lastDragSample = now;
 
                 _worldX = cur.X + _dragOffsetFromFeet.X;
@@ -1277,7 +1517,8 @@ namespace HakimiPet
                 float targetTilt = Math.Max(-18f, Math.Min(18f, -mvx * 0.022f));
                 _tiltAngle += (targetTilt - _tiltAngle) * 0.35f;
                 if (Math.Abs(mvx) > 40) _facing = mvx > 0 ? 1f : -1f;
-                _vx = Math.Max(-420f, Math.Min(420f, mvx * 0.35f));
+                _vx = _vx * 0.35f + Math.Max(-850f * _dpiScale, Math.Min(850f * _dpiScale, mvx * 0.55f)) * 0.65f;
+                _lastDragVy = _lastDragVy * 0.35f + Math.Max(-920f * _dpiScale, Math.Min(600f * _dpiScale, mvy * 0.55f)) * 0.65f;
 
                 // Detect rapid horizontal shaking to trigger dizzy state
                 if (Math.Abs(mvx) > 460f * _dpiScale)
@@ -1311,7 +1552,6 @@ namespace HakimiPet
 
             if (!_isDragMoved)
             {
-                // Left click = Headpat! (or pop out from edge peek)
                 if (_state == PetState.EdgePeek)
                 {
                     Screen sc = Screen.FromPoint(new Point((int)_worldX, (int)_worldY));
@@ -1320,16 +1560,40 @@ namespace HakimiPet
                     _edgePeekSide = 0;
                     _state = PetState.Falling;
                     _vy = -180f * _dpiScale;
+                    _groundBouncesLeft = 0;
                     ShowBubble("!", 1.3);
+                    return;
+                }
+
+                double now = _clock.Elapsed.TotalSeconds;
+                if (now - _lastClickAt <= 0.34)
+                {
+                    _lastClickAt = -100;
+                    TriggerDoubleClickTrick();
+                    return;
+                }
+                _lastClickAt = now;
+
+                // Body-part aware interaction: headpat vs ear/cheek poke vs body poke
+                Point cur = Cursor.Position;
+                float petH = Math.Max(40f, ActivePack.BaseLogicalHeight * _petScale * _dpiScale);
+                float relY = (_worldY - cur.Y) / petH;
+                if (relY >= 0.72f)
+                {
+                    TriggerHeadpat();
+                }
+                else if (relY >= 0.50f)
+                {
+                    TriggerEarOrCheekPoke();
                 }
                 else
                 {
-                    TriggerHeadpat();
+                    TriggerBodyPoke();
                 }
                 return;
             }
 
-            // Drag released: check screen edges for peek mode, else gravity fall!
+            // Drag released: check screen edges for peek mode, else parabolic throw & gravity fall!
             Screen curSc = Screen.FromPoint(new Point((int)_worldX, (int)_worldY));
             Rectangle bounds = curSc.WorkingArea;
             float edgeThreshold = 42f * _dpiScale;
@@ -1354,9 +1618,55 @@ namespace HakimiPet
             else
             {
                 _state = PetState.Falling;
-                _vy = 0f;
+                bool isThrow = Math.Abs(_lastDragVy) > 190f * _dpiScale || Math.Abs(_vx) > 270f * _dpiScale;
+                _vy = isThrow ? Math.Max(-780f * _dpiScale, Math.Min(350f * _dpiScale, _lastDragVy)) : 0f;
+                _groundBouncesLeft = isThrow ? 1 : 0;
                 _pendingDropHeight = Math.Max(0f, _runwayGroundY - _worldY);
+                if (isThrow)
+                {
+                    ShowBubble(_throwLines[_rng.Next(_throwLines.Length)], 1.8);
+                    if (_soundFx) SoftSynthSfx.PlayBounce();
+                }
             }
+        }
+
+        private void TriggerDoubleClickTrick()
+        {
+            _trickTimer = 0.72f;
+            _state = PetState.Petting;
+            _stateTimer = 1.25;
+            _moveVelX = 0f;
+            _landingSquash = 0.14f;
+            SpawnHearts(2);
+            SpawnStarDust(4);
+            ShowBubble(_trickLines[_rng.Next(_trickLines.Length)], 2.0);
+            if (_soundFx) SoftSynthSfx.PlayBounce();
+            AddAffinity(5);
+        }
+
+        private void TriggerEarOrCheekPoke()
+        {
+            _earTwitchTimer = 0.45f;
+            _state = PetState.IdleB;
+            _stateTimer = 1.6;
+            _moveVelX = 0f;
+            _landingSquash = 0.08f;
+            float dodgeDir = _facing >= 0 ? -1f : 1f;
+            _worldX = Math.Max(_runwayLeft, Math.Min(_runwayRight, _worldX + dodgeDir * 14f * _dpiScale));
+            ShowBubble(_pokeEarLines[_rng.Next(_pokeEarLines.Length)], 1.9);
+            if (_soundFx) SoftSynthSfx.PlayPop();
+            AddAffinity(2);
+        }
+
+        private void TriggerBodyPoke()
+        {
+            _state = PetState.IdleA;
+            _stateTimer = 1.5;
+            _moveVelX = 0f;
+            _landingSquash = 0.06f;
+            ShowBubble(_pokeBodyLines[_rng.Next(_pokeBodyLines.Length)], 1.6);
+            if (_soundFx) SoftSynthSfx.PlayPop();
+            AddAffinity(1);
         }
 
         private void TriggerHeadpat()
@@ -1394,6 +1704,8 @@ namespace HakimiPet
                 ShowBubble(_petWords[_rng.Next(_petWords.Length)], 2.0);
             }
             SpawnHearts(1 + _rng.Next(0, 2));
+            if (_soundFx) SoftSynthSfx.PlayPop();
+            AddAffinity(3);
         }
 
         private void SpawnHearts(int count)
@@ -1653,6 +1965,7 @@ namespace HakimiPet
                     {
                         SpawnHearts(1);
                     }
+                    AddAffinity(3);
                 }
                 else if (now - _lastToolBubbleAt >= 7.0)
                 {
@@ -1853,16 +2166,269 @@ namespace HakimiPet
                             string line = _typingLines[_rng.Next(_typingLines.Length)];
                             ShowAmbientBubble(line, IsSymbolBubble(line) ? 1.6 : 2.4);
                         }
+                        if (now - _lastTypingXpAt >= 45.0)
+                        {
+                            _lastTypingXpAt = now;
+                            AddAffinity(1);
+                        }
                     }
                 }
 
+                UpdateMusicRhythm(now, dt);
+                UpdateToysAndWand(now, dt);
                 CheckCursorBehaviors(now, dt);
                 StepAnimation(dt, inFocusMode);
                 RenderAndPosition();
+                if (_propsOverlay != null)
+                {
+                    _propsOverlay.RenderOverlay(_wandActive, Cursor.Position, _toys, _dpiScale, _breathPhase);
+                }
             }
             catch (Exception ex)
             {
                 LogError("OnTick", ex);
+            }
+        }
+
+        private void UpdateMusicRhythm(double now, float dt)
+        {
+            if (!_musicReact || _audioMeter == null || _state == PetState.Dragging || _state == PetState.Falling || _state == PetState.EdgePeek)
+            {
+                _musicActiveTimer = Math.Max(0f, _musicActiveTimer - dt * 2f);
+                return;
+            }
+            if (now < _nextAudioSampleAt) return;
+            _nextAudioSampleAt = now + 0.05;
+
+            float peak = _audioMeter.GetPeakLevel();
+            _audioAvg = _audioAvg * 0.90f + peak * 0.10f;
+
+            if (peak > 0.022f)
+            {
+                _musicActiveTimer = Math.Min(6f, _musicActiveTimer + 0.05f);
+                _musicQuietTimer = 0f;
+                _musicBeatPhase += 0.28 + Math.Min(0.35, peak * 0.9);
+                bool isBeat = peak > 0.055f && peak > _audioAvg * 1.28f;
+                if (_musicActiveTimer >= 1.1f && !_wandActive && _toys.Count == 0)
+                {
+                    if (isBeat && _landingSquash < 0.03f)
+                    {
+                        _landingSquash = 0.042f;
+                    }
+                    if (now >= _nextMusicNoteAt)
+                    {
+                        _nextMusicNoteAt = now + 0.95 + _rng.NextDouble() * 0.65;
+                        SpawnMusicNote();
+                    }
+                }
+            }
+            else
+            {
+                _musicQuietTimer += 0.05f;
+                if (_musicQuietTimer > 1.8f)
+                {
+                    _musicActiveTimer = Math.Max(0f, _musicActiveTimer - 0.12f);
+                }
+            }
+        }
+
+        private void SpawnMusicNote()
+        {
+            float petH = ActivePack.BaseLogicalHeight * _petScale * _dpiScale;
+            Color[] palette = new Color[] {
+                Color.FromArgb(230, 0, 122, 255),
+                Color.FromArgb(230, 124, 92, 255),
+                Color.FromArgb(230, 236, 72, 153)
+            };
+            _musicNotes.Add(new MusicNote
+            {
+                X = ((float)_rng.NextDouble() - 0.5f) * 58f * _dpiScale,
+                Y = -petH * (0.76f + (float)_rng.NextDouble() * 0.18f),
+                Vx = ((float)_rng.NextDouble() - 0.5f) * 24f * _dpiScale,
+                Vy = -(28f + (float)_rng.NextDouble() * 20f) * _dpiScale,
+                Life = 0f,
+                MaxLife = 1.35f + (float)_rng.NextDouble() * 0.45f,
+                Size = (13f + (float)_rng.NextDouble() * 3.5f) * _dpiScale,
+                Glyph = _rng.NextDouble() < 0.55 ? "♪" : "♫",
+                Color = palette[_rng.Next(palette.Length)]
+            });
+        }
+
+        private void UpdateToysAndWand(double now, float dt)
+        {
+            if (_wandPounceCooldown > 0) _wandPounceCooldown -= dt;
+
+            // Dismiss wand cleanly with Escape or Right-click anywhere
+            if (_wandActive)
+            {
+                bool escDown = (NativeMethods.GetAsyncKeyState(NativeMethods.VK_ESCAPE) & 0x8000) != 0;
+                bool rDown = (NativeMethods.GetAsyncKeyState(NativeMethods.VK_RBUTTON) & 0x8000) != 0;
+                if (escDown || (rDown && !_wasRightMouseDown))
+                {
+                    _wandActive = false;
+                    ShowBubble("歇会儿", 1.5);
+                }
+                _wasRightMouseDown = rDown;
+            }
+            else
+            {
+                _wasRightMouseDown = false;
+            }
+
+            // Update physics of dropped Fish treats & bouncy StarBalls
+            Screen sc = Screen.FromPoint(new Point((int)_worldX, (int)_worldY));
+            Rectangle wa = sc.WorkingArea;
+            for (int i = _toys.Count - 1; i >= 0; i--)
+            {
+                ToyProp t = _toys[i];
+                t.Age += dt;
+                if (t.Consumed || t.Age > 18f)
+                {
+                    _toys.RemoveAt(i);
+                    continue;
+                }
+
+                t.Vy += 1450f * _dpiScale * dt;
+                t.X += t.Vx * dt;
+                t.Y += t.Vy * dt;
+                t.Rotation += t.Spin * dt;
+
+                float padX = 24f * _dpiScale;
+                if (t.X < wa.Left + padX) { t.X = wa.Left + padX; t.Vx = Math.Abs(t.Vx) * 0.72f; }
+                else if (t.X > wa.Right - padX) { t.X = wa.Right - padX; t.Vx = -Math.Abs(t.Vx) * 0.72f; }
+
+                float floorY = _runwayGroundY - 10f * _dpiScale;
+                if (t.Y >= floorY)
+                {
+                    t.Y = floorY;
+                    if (t.Kind == ToyKind.StarBall)
+                    {
+                        if (Math.Abs(t.Vy) > 90f * _dpiScale)
+                        {
+                            t.Vy = -Math.Abs(t.Vy) * 0.72f;
+                            t.Vx *= 0.88f;
+                            t.Spin *= 0.85f;
+                        }
+                        else
+                        {
+                            t.Vy = 0f;
+                            t.Vx *= (float)Math.Pow(0.25, dt);
+                            t.Spin *= (float)Math.Pow(0.25, dt);
+                        }
+                    }
+                    else // Fish biscuit
+                    {
+                        if (Math.Abs(t.Vy) > 110f * _dpiScale)
+                        {
+                            t.Vy = -Math.Abs(t.Vy) * 0.35f;
+                            t.Vx *= 0.60f;
+                        }
+                        else
+                        {
+                            t.Vy = 0f;
+                            t.Vx *= (float)Math.Pow(0.05, dt);
+                            t.Spin = 0f;
+                            t.Rotation += (0f - t.Rotation) * Math.Min(1f, dt * 10f);
+                        }
+                    }
+                }
+            }
+
+            // Let Hakimi actively chase toys or the starlight wand when grounded!
+            if (_state == PetState.Dragging || _state == PetState.Falling || _state == PetState.EdgePeek) return;
+
+            if (_toys.Count > 0)
+            {
+                ToyProp target = _toys[0];
+                float dx = target.X - _worldX;
+                float absDx = Math.Abs(dx);
+                _facing = dx >= 0 ? 1f : -1f;
+                if (absDx > 44f * _dpiScale)
+                {
+                    _state = PetState.Running;
+                    _turnPauseTimer = 0;
+                    _targetX = Math.Max(_runwayLeft, Math.Min(_runwayRight, target.X));
+                    _speed = (target.Kind == ToyKind.StarBall ? 245f : 210f) * _dpiScale;
+                    _stateTimer = 2.0;
+                }
+                else if (Math.Abs(target.Y - _worldY) < 95f * _dpiScale)
+                {
+                    if (target.Kind == ToyKind.Fish)
+                    {
+                        target.Consumed = true;
+                        _state = PetState.Petting;
+                        _stateTimer = 1.6;
+                        _moveVelX = 0f;
+                        _landingSquash = 0.14f;
+                        SpawnHearts(2);
+                        SpawnStarDust(4);
+                        ShowBubble(_fishLines[_rng.Next(_fishLines.Length)], 2.1);
+                        if (_soundFx) SoftSynthSfx.PlayCrunch();
+                        AddAffinity(8);
+                    }
+                    else if (target.Kind == ToyKind.StarBall)
+                    {
+                        _landingSquash = 0.14f;
+                        SpawnStarDust(4);
+                        if (target.RalliesLeft > 0)
+                        {
+                            target.RalliesLeft--;
+                            float kickDir = (_worldX > (_runwayLeft + _runwayRight) * 0.5f) ? -1f : 1f;
+                            if (_rng.NextDouble() < 0.35) kickDir = -kickDir;
+                            target.Vx = kickDir * (260f + (float)_rng.NextDouble() * 110f) * _dpiScale;
+                            target.Vy = -(460f + (float)_rng.NextDouble() * 120f) * _dpiScale;
+                            target.Spin = kickDir * 360f;
+                            ShowBubble(_ballLines[_rng.Next(_ballLines.Length)], 1.4);
+                            if (_soundFx) SoftSynthSfx.PlayBounce();
+                        }
+                        else
+                        {
+                            target.Consumed = true;
+                            _state = PetState.Petting;
+                            _stateTimer = 1.6;
+                            _moveVelX = 0f;
+                            SpawnHearts(2);
+                            ShowBubble("抓到啦 ♪", 2.0);
+                            if (_soundFx) SoftSynthSfx.PlayPop();
+                            AddAffinity(10);
+                        }
+                    }
+                }
+                return;
+            }
+
+            if (_wandActive)
+            {
+                Point cur = Cursor.Position;
+                float clampedX = Math.Max(_runwayLeft, Math.Min(_runwayRight, cur.X));
+                float dx = clampedX - _worldX;
+                float absDx = Math.Abs(dx);
+                _facing = (cur.X - _worldX) >= 0 ? 1f : -1f;
+
+                if (absDx > 52f * _dpiScale)
+                {
+                    _state = PetState.Running;
+                    _turnPauseTimer = 0;
+                    _targetX = clampedX;
+                    _speed = 255f * _dpiScale;
+                    _stateTimer = 2.0;
+                }
+                else
+                {
+                    _moveVelX *= 0.6f;
+                    float petH = ActivePack.BaseLogicalHeight * _petScale * _dpiScale;
+                    if (_wandPounceCooldown <= 0 && cur.Y >= _worldY - petH * 2.1f && cur.Y <= _worldY + 40f * _dpiScale)
+                    {
+                        _wandPounceCooldown = 1.65;
+                        _trickTimer = 0.42f;
+                        _landingSquash = 0.13f;
+                        SpawnStarDust(4);
+                        SpawnHearts(1);
+                        ShowBubble(_rng.NextDouble() < 0.5 ? "抓!" : "♪", 1.3);
+                        if (_soundFx) SoftSynthSfx.PlayBounce();
+                        AddAffinity(4);
+                    }
+                }
             }
         }
 
@@ -1943,6 +2509,8 @@ namespace HakimiPet
             _breathPhase += dt * 1.0; // Natural ~3.5s breath cycle in Render
             if (_bubbleRemaining > 0) _bubbleRemaining = Math.Max(0, _bubbleRemaining - dt);
             if (_landingSquash > 0) _landingSquash = Math.Max(0, _landingSquash - dt * 0.45f);
+            if (_trickTimer > 0) _trickTimer = Math.Max(0f, _trickTimer - dt);
+            if (_earTwitchTimer > 0) _earTwitchTimer = Math.Max(0f, _earTwitchTimer - dt);
 
             if (_state == PetState.Dragging)
             {
@@ -1953,31 +2521,46 @@ namespace HakimiPet
                 _vy += 1950f * _dpiScale * dt;
                 _worldY += _vy * dt;
                 _worldX += _vx * dt;
-                _vx *= (float)Math.Pow(0.18, dt);
-                _tiltAngle += (0f - _tiltAngle) * Math.Min(1f, dt * 8f);
+                _vx *= (float)Math.Pow(0.28, dt);
+                _tiltAngle = Math.Max(-22f, Math.Min(22f, _vx * 0.03f));
 
-                // Clamp inside active screen bounds horizontally
+                // Elastic horizontal bounce off screen edges when thrown!
                 Screen sc = Screen.FromPoint(new Point((int)_worldX, (int)_worldY));
-                _worldX = Math.Max(sc.WorkingArea.Left + 40f * _dpiScale,
-                                   Math.Min(sc.WorkingArea.Right - 40f * _dpiScale, _worldX));
+                float minX = sc.WorkingArea.Left + 40f * _dpiScale;
+                float maxX = sc.WorkingArea.Right - 40f * _dpiScale;
+                if (_worldX < minX) { _worldX = minX; _vx = Math.Abs(_vx) * 0.65f; }
+                else if (_worldX > maxX) { _worldX = maxX; _vx = -Math.Abs(_vx) * 0.65f; }
 
                 if (_worldY >= _runwayGroundY)
                 {
                     _worldY = _runwayGroundY;
-                    if (_vy > 280f * _dpiScale)
+                    if (_groundBouncesLeft > 0 && _vy > 480f * _dpiScale)
                     {
-                        _landingSquash = 0.13f;
-                        SpawnStarDust(1 + _rng.Next(0, 2)); // Faint 1~2 sparkles on landing
-                        if (_pendingDropHeight > 120f * _dpiScale && _rng.NextDouble() < 0.45)
-                        {
-                            ShowBubble(_landLines[_rng.Next(_landLines.Length)], 1.8);
-                        }
+                        _groundBouncesLeft--;
+                        _vy = -_vy * 0.36f;
+                        _vx *= 0.65f;
+                        _landingSquash = 0.16f;
+                        SpawnStarDust(3);
+                        if (_soundFx) SoftSynthSfx.PlayBounce();
                     }
-                    _pendingDropHeight = 0f;
-                    _vy = 0f;
-                    _vx = 0f;
-                    _tiltAngle = 0f;
-                    PickNextIdle();
+                    else
+                    {
+                        if (_vy > 280f * _dpiScale)
+                        {
+                            _landingSquash = 0.13f;
+                            SpawnStarDust(1 + _rng.Next(0, 2)); // Faint 1~2 sparkles on landing
+                            if (_pendingDropHeight > 120f * _dpiScale && _rng.NextDouble() < 0.45)
+                            {
+                                ShowBubble(_landLines[_rng.Next(_landLines.Length)], 1.8);
+                            }
+                        }
+                        _pendingDropHeight = 0f;
+                        _groundBouncesLeft = 0;
+                        _vy = 0f;
+                        _vx = 0f;
+                        _tiltAngle = 0f;
+                        PickNextIdle();
+                    }
                 }
             }
             else if (_state == PetState.Petting)
@@ -2068,7 +2651,19 @@ namespace HakimiPet
                 {
                     if (_dizzyTimer <= 0)
                     {
-                        _tiltAngle += (0f - _tiltAngle) * Math.Min(1f, dt * 10f);
+                        if (_earTwitchTimer > 0)
+                        {
+                            _tiltAngle = (float)Math.Sin(_earTwitchTimer * 44.0) * 6.5f;
+                        }
+                        else if (_musicActiveTimer >= 1.1f && _musicReact && !_wandActive && _toys.Count == 0)
+                        {
+                            float musicSway = (float)Math.Sin(_musicBeatPhase) * 4.2f;
+                            _tiltAngle += (musicSway - _tiltAngle) * Math.Min(1f, dt * 10f);
+                        }
+                        else
+                        {
+                            _tiltAngle += (0f - _tiltAngle) * Math.Min(1f, dt * 10f);
+                        }
                     }
                     if (_skin == PetSkin.Chibi && _state == PetState.IdleC)
                     {
@@ -2120,6 +2715,16 @@ namespace HakimiPet
                 z.X += 10f * dt * _dpiScale;
                 z.Y -= 22f * dt * _dpiScale;
                 _sleepZs[i] = z;
+            }
+
+            for (int i = _musicNotes.Count - 1; i >= 0; i--)
+            {
+                MusicNote mn = _musicNotes[i];
+                mn.Life += dt;
+                if (mn.Life >= mn.MaxLife) { _musicNotes.RemoveAt(i); continue; }
+                mn.X += (mn.Vx + (float)Math.Sin(mn.Life * 6.0) * 14f * _dpiScale) * dt;
+                mn.Y += mn.Vy * dt;
+                _musicNotes[i] = mn;
             }
         }
 
@@ -2217,6 +2822,13 @@ namespace HakimiPet
                     sx *= (1f - 0.006f * breath);
                 }
 
+                if (_trickTimer > 0)
+                {
+                    float p = 1f - Math.Min(1f, _trickTimer / 0.72f);
+                    float arc = (float)Math.Sin(p * Math.PI);
+                    yOffset -= arc * 34f * _dpiScale * _petScale;
+                }
+
                 float drawW = rawW * sx;
                 float drawH = rawH * sy;
 
@@ -2274,6 +2886,11 @@ namespace HakimiPet
                 float pivotY = _state == PetState.Dragging ? (localFeetY - drawH * 0.85f) : localFeetY;
                 g.TranslateTransform(pivotX, pivotY);
                 if (Math.Abs(_tiltAngle) > 0.1f) g.RotateTransform(_tiltAngle);
+                if (_trickTimer > 0)
+                {
+                    float tp = 1f - Math.Min(1f, _trickTimer / 0.72f);
+                    g.RotateTransform((float)Math.Sin(tp * Math.PI * 2.0) * 14f);
+                }
                 g.TranslateTransform(-pivotX, -pivotY);
                 if (_artStyle == ArtStyle.Pixel)
                 {
@@ -2334,6 +2951,19 @@ namespace HakimiPet
                     using (SolidBrush zb = new SolidBrush(Color.FromArgb(a, 148, 163, 184)))
                     {
                         g.DrawString("z", f, zb, localFeetX + z.X, localFeetY + z.Y);
+                    }
+                }
+
+                // Draw floating music notes when dancing to desktop audio
+                foreach (MusicNote mn in _musicNotes)
+                {
+                    float t = mn.Life / mn.MaxLife;
+                    float alphaWave = t < 0.20f ? (t / 0.20f) : (1f - (t - 0.20f) / 0.80f);
+                    int a = Math.Max(0, Math.Min(235, (int)(alphaWave * mn.Color.A)));
+                    using (Font mf = new Font("Segoe UI Symbol", Math.Max(9f, mn.Size), FontStyle.Bold, GraphicsUnit.Pixel))
+                    using (SolidBrush mb = new SolidBrush(Color.FromArgb(a, mn.Color.R, mn.Color.G, mn.Color.B)))
+                    {
+                        g.DrawString(mn.Glyph, mf, mb, localFeetX + mn.X, localFeetY + mn.Y);
                     }
                 }
 
@@ -2463,6 +3093,8 @@ namespace HakimiPet
             if (_timer != null) { _timer.Stop(); _timer.Dispose(); }
             if (_openPanelEvent != null) { _openPanelEvent.Dispose(); _openPanelEvent = null; }
             if (_panel != null) { _panel.Dispose(); _panel = null; }
+            if (_propsOverlay != null) { _propsOverlay.Dispose(); _propsOverlay = null; }
+            if (_audioMeter != null) { _audioMeter.Dispose(); _audioMeter = null; }
             if (_trayIcon != null) { _trayIcon.Visible = false; _trayIcon.Dispose(); }
             foreach (Bitmap tb in _styleThumbs.Values)
             {
@@ -2495,11 +3127,12 @@ namespace HakimiPet
         private DateTime _shownAtUtc = DateTime.MinValue;
 
         // Logical layout constants (scaled by _scale on paint & hit-test)
-        private const int LogicalW = 344;
-        private const int LogicalH = 604;
+        private const int LogicalW = 348;
+        private const int LogicalH = 696;
 
         // Cached hit rects (in physical client pixels)
         private RectangleF _rcClose;
+        private RectangleF[] _rcToyBtns = new RectangleF[3];
         private RectangleF _rcSkinTall;
         private RectangleF _rcSkinChibi;
         private RectangleF[] _rcStyles = new RectangleF[4];
@@ -2507,7 +3140,7 @@ namespace HakimiPet
         private RectangleF[] _rcSliderTracks = new RectangleF[3];
         private RectangleF[] _rcSliderHit = new RectangleF[3];
         private RectangleF[] _rcModes = new RectangleF[3];
-        private RectangleF[] _rcToggleRows = new RectangleF[5];
+        private RectangleF[] _rcToggleRows = new RectangleF[7];
         private RectangleF _rcExit;
 
         private int _dragSliderIdx = -1;
@@ -2527,6 +3160,8 @@ namespace HakimiPet
         };
         private static readonly string[] ToggleNames = new string[]
         {
+            "听歌节拍律动",
+            "互动轻柔音效",
             "专注穿透（防误触）",
             "打字节奏互动",
             "定时关心气泡",
@@ -2668,21 +3303,31 @@ namespace HakimiPet
             float cardW = S(LogicalW) - pad * 2f;
 
             // Header close button
-            _rcClose = new RectangleF(S(LogicalW) - pad - S(26f), S(16f), S(26f), S(26f));
+            _rcClose = new RectangleF(S(LogicalW) - pad - S(26f), S(14f), S(26f), S(26f));
+
+            // Interactive toy 3-pill strip
+            float toyY = S(68f);
+            float toyPad = S(6f);
+            float toyGap = S(6f);
+            float toyW = (cardW - toyPad * 2f - toyGap * 2f) / 3f;
+            for (int i = 0; i < 3; i++)
+            {
+                _rcToyBtns[i] = new RectangleF(pad + toyPad + i * (toyW + toyGap), toyY + toyPad, toyW, S(30f));
+            }
 
             // Skin segmented control (Tall / Chibi)
-            float segY = S(62f);
-            float segH = S(32f);
+            float segY = S(118f);
+            float segH = S(30f);
             float halfW = (cardW - S(4f)) / 2f;
             _rcSkinTall = new RectangleF(pad + S(2f), segY + S(2f), halfW, segH - S(4f));
             _rcSkinChibi = new RectangleF(pad + S(2f) + halfW, segY + S(2f), halfW, segH - S(4f));
 
             // Style 4-column card
-            float styleCardY = S(104f);
+            float styleCardY = S(156f);
             float tilePad = S(8f);
             float tileGap = S(7f);
             float tileW = (cardW - tilePad * 2f - tileGap * 3f) / 4f;
-            float tileH = S(82f);
+            float tileH = S(80f);
             for (int i = 0; i < 4; i++)
             {
                 _rcStyles[i] = new RectangleF(
@@ -2694,11 +3339,11 @@ namespace HakimiPet
             }
 
             // Transform card (3 sliders + reset)
-            float transCardY = S(212f);
+            float transCardY = S(260f);
             _rcReset = new RectangleF(pad + cardW - S(58f), transCardY + S(8f), S(46f), S(22f));
             for (int i = 0; i < 3; i++)
             {
-                float rowY = transCardY + S(36f) + i * S(29f);
+                float rowY = transCardY + S(35f) + i * S(28f);
                 float trackX = pad + S(74f);
                 float trackW = cardW - S(74f) - S(52f);
                 _rcSliderTracks[i] = new RectangleF(trackX, rowY + S(10f), trackW, S(4f));
@@ -2706,7 +3351,7 @@ namespace HakimiPet
             }
 
             // Patrol mode segmented control
-            float modeY = S(348f);
+            float modeY = S(390f);
             float modeH = S(30f);
             float thirdW = (cardW - S(4f)) / 3f;
             for (int i = 0; i < 3; i++)
@@ -2714,16 +3359,16 @@ namespace HakimiPet
                 _rcModes[i] = new RectangleF(pad + S(2f) + i * thirdW, modeY + S(2f), thirdW, modeH - S(4f));
             }
 
-            // 5 iOS toggles inside one grouped white card
-            float togCardY = S(388f);
-            float togRowH = S(32f);
-            for (int i = 0; i < 5; i++)
+            // 7 iOS toggles inside one grouped white card
+            float togCardY = S(428f);
+            float togRowH = S(30f);
+            for (int i = 0; i < 7; i++)
             {
                 _rcToggleRows[i] = new RectangleF(pad, togCardY + i * togRowH, cardW, togRowH);
             }
 
-            // Exit card at bottom (clean 10px gap below the 5th toggle row)
-            _rcExit = new RectangleF(pad, togCardY + togRowH * 5f + S(10f), cardW, S(34f));
+            // Exit card at bottom (clean 10px gap below the 7th toggle row)
+            _rcExit = new RectangleF(pad, togCardY + togRowH * 7f + S(10f), cardW, S(34f));
         }
 
         private GraphicsPath CreateRoundRect(RectangleF r, float radius)
@@ -2789,8 +3434,8 @@ namespace HakimiPet
             using (StringFormat sfLeft = new StringFormat { Alignment = StringAlignment.Near, LineAlignment = StringAlignment.Center })
             using (StringFormat sfRight = new StringFormat { Alignment = StringAlignment.Far, LineAlignment = StringAlignment.Center })
             {
-                // 1. Header: avatar circle + title + subtitle + close X
-                RectangleF avRc = new RectangleF(pad, S(12f), S(38f), S(38f));
+                // 1. Header: avatar circle + title + affinity badge & sleek mini progress bar + close X
+                RectangleF avRc = new RectangleF(pad, S(12f), S(42f), S(42f));
                 g.FillEllipse(brWhite, avRc);
                 Bitmap curThumb = _owner.GetStyleThumbnail(_owner.CurrentArtStyle);
                 if (curThumb != null)
@@ -2807,13 +3452,30 @@ namespace HakimiPet
                         g.Restore(st);
                     }
                 }
-                g.DrawString("哈基米桌宠", fTitle, brInk, new RectangleF(pad + S(46f), S(12f), S(180f), S(20f)), sfLeft);
+                g.DrawString("哈基米桌宠", fTitle, brInk, new RectangleF(pad + S(50f), S(10f), S(100f), S(20f)), sfLeft);
+
+                int affLv, affCur, affNeed;
+                string affTitle;
+                _owner.GetAffinityProgress(out affLv, out affTitle, out affCur, out affNeed);
+                RectangleF lvPill = new RectangleF(pad + S(142f), S(12f), S(108f), S(17f));
+                FillRoundRect(g, brBlueWash, lvPill, S(8.5f));
+                g.DrawString("Lv." + affLv + " · " + affTitle, fSub, brBlue, lvPill, sfCenter);
 
                 string styleLabel = StyleNames[(int)_owner.CurrentArtStyle];
                 string skinLabel = _owner.CurrentSkin == PetSkin.Tall ? "少女立绘" : "Q版萌妹";
                 string busyLabel = _owner.CurrentAgyBusy ? " · 工作中" : "";
                 g.DrawString(styleLabel + " · " + skinLabel + busyLabel, fSub, brMuted,
-                    new RectangleF(pad + S(46f), S(32f), S(210f), S(16f)), sfLeft);
+                    new RectangleF(pad + S(50f), S(30f), S(160f), S(14f)), sfLeft);
+
+                // Subtle affinity progress bar under subtitle
+                float barX = pad + S(50f);
+                float barW = S(162f);
+                RectangleF barBg = new RectangleF(barX, S(48f), barW, S(4f));
+                FillRoundRect(g, brTrack, barBg, S(2f));
+                float barPct = Math.Max(0.04f, Math.Min(1f, (float)affCur / Math.Max(1, affNeed)));
+                FillRoundRect(g, brBlue, new RectangleF(barX, S(48f), barW * barPct, S(4f)), S(2f));
+                g.DrawString(affCur + "/" + affNeed, fSub, brMuted,
+                    new RectangleF(barX + barW + S(6f), S(43f), S(58f), S(14f)), sfLeft);
 
                 // Close circle button (thin vector X)
                 if (_hoverId == "close") g.FillEllipse(brTrack, _rcClose);
@@ -2827,8 +3489,28 @@ namespace HakimiPet
                     g.DrawLine(xp, cx + d, cy - d, cx - d, cy + d);
                 }
 
+                // 1.5 Interactive Toys 3-Button White Card (Wand / Fish / StarBall)
+                RectangleF toyCard = new RectangleF(pad, S(68f), cardW, S(42f));
+                FillRoundRect(g, brWhite, toyCard, S(12f));
+                string[] toyLabels = new string[]
+                {
+                    _owner.CurrentWandActive ? "收起逗猫棒" : "逗猫棒",
+                    "喂小鱼干",
+                    "丢星光球"
+                };
+                for (int i = 0; i < 3; i++)
+                {
+                    RectangleF tb = _rcToyBtns[i];
+                    bool active = (i == 0 && _owner.CurrentWandActive);
+                    bool hovered = (_hoverId == "toy_" + i);
+                    FillRoundRect(g, active ? brBlue : (hovered ? brTrack : brBlueWash), tb, S(8f));
+                    DrawToyMiniIcon(g, i, tb.X + S(12f), tb.Y + tb.Height / 2f, active ? CardSurface : IosBlue);
+                    g.DrawString(toyLabels[i], active ? fItemBold : fSmall, active ? brWhite : brBlue,
+                        new RectangleF(tb.X + S(18f), tb.Y, tb.Width - S(20f), tb.Height), sfCenter);
+                }
+
                 // 2. Skin Segmented Control
-                RectangleF skinTrack = new RectangleF(pad, S(62f), cardW, S(32f));
+                RectangleF skinTrack = new RectangleF(pad, S(118f), cardW, S(30f));
                 FillRoundRect(g, brTrack, skinTrack, S(9f));
                 RectangleF activeSkinRc = _owner.CurrentSkin == PetSkin.Tall ? _rcSkinTall : _rcSkinChibi;
                 FillRoundRect(g, brWhite, activeSkinRc, S(7f));
@@ -2838,7 +3520,7 @@ namespace HakimiPet
                     _owner.CurrentSkin == PetSkin.Chibi ? brInk : brMuted, _rcSkinChibi, sfCenter);
 
                 // 3. Art Style Card (4 real thumbnail tiles)
-                RectangleF styleCard = new RectangleF(pad, S(104f), cardW, S(98f));
+                RectangleF styleCard = new RectangleF(pad, S(156f), cardW, S(96f));
                 FillRoundRect(g, brWhite, styleCard, S(12f));
                 for (int i = 0; i < 4; i++)
                 {
@@ -2860,7 +3542,7 @@ namespace HakimiPet
                     Bitmap thumb = _owner.GetStyleThumbnail(st);
                     if (thumb != null)
                     {
-                        float imgSz = S(50f);
+                        float imgSz = S(48f);
                         RectangleF imgRc = new RectangleF(tr.X + (tr.Width - imgSz) / 2f, tr.Y + S(6f), imgSz, imgSz);
                         g.InterpolationMode = st == ArtStyle.Pixel
                             ? InterpolationMode.NearestNeighbor
@@ -2873,7 +3555,7 @@ namespace HakimiPet
                 }
 
                 // 4. Size & Position Slider Card
-                RectangleF transCard = new RectangleF(pad, S(212f), cardW, S(126f));
+                RectangleF transCard = new RectangleF(pad, S(260f), cardW, S(122f));
                 FillRoundRect(g, brWhite, transCard, S(12f));
                 g.DrawString("大小与位置", fItemBold, brInk, new RectangleF(pad + S(14f), transCard.Y + S(9f), S(120f), S(20f)), sfLeft);
                 FillRoundRect(g, _hoverId == "reset" ? brTrack : brBlueWash, _rcReset, S(11f));
@@ -2895,7 +3577,7 @@ namespace HakimiPet
 
                 for (int i = 0; i < 3; i++)
                 {
-                    float rowY = transCard.Y + S(36f) + i * S(29f);
+                    float rowY = transCard.Y + S(35f) + i * S(28f);
                     float t = Math.Max(0f, Math.Min(1f, sNorm[i]));
                     g.DrawString(sLabels[i], fItem, brInk, new RectangleF(pad + S(14f), rowY, S(54f), S(24f)), sfLeft);
                     g.DrawString(sVals[i], fSmall, brMuted, new RectangleF(pad + cardW - S(48f), rowY, S(36f), S(24f)), sfRight);
@@ -2918,7 +3600,7 @@ namespace HakimiPet
                 }
 
                 // 5. Patrol Mode 3-way Segmented Control
-                RectangleF modeTrack = new RectangleF(pad, S(348f), cardW, S(30f));
+                RectangleF modeTrack = new RectangleF(pad, S(390f), cardW, S(30f));
                 FillRoundRect(g, brTrack, modeTrack, S(9f));
                 int activeMode = (int)_owner.CurrentPatrolMode;
                 if (activeMode >= 0 && activeMode < 3)
@@ -2931,11 +3613,13 @@ namespace HakimiPet
                     g.DrawString(ModeNames[i], act ? fItemBold : fSmall, act ? brInk : brMuted, _rcModes[i], sfCenter);
                 }
 
-                // 6. Toggles Grouped Card (5 iOS switches)
-                RectangleF togCard = new RectangleF(pad, S(388f), cardW, S(32f) * 5f);
+                // 6. Toggles Grouped Card (7 iOS switches)
+                RectangleF togCard = new RectangleF(pad, S(428f), cardW, S(30f) * 7f);
                 FillRoundRect(g, brWhite, togCard, S(12f));
                 bool[] vals = new bool[]
                 {
+                    _owner.CurrentMusicReact,
+                    _owner.CurrentSoundFx,
                     _owner.CurrentClickThrough,
                     _owner.CurrentTypingReact,
                     _owner.CurrentCareBubble,
@@ -2943,14 +3627,12 @@ namespace HakimiPet
                     _owner.CurrentAutoStart
                 };
 
-                for (int i = 0; i < 5; i++)
+                for (int i = 0; i < 7; i++)
                 {
                     RectangleF rr = _rcToggleRows[i];
                     if (_hoverId == "tog_" + i)
                     {
-                        float topR = (i == 0) ? S(12f) : 0f;
-                        float botR = (i == 4) ? S(12f) : 0f;
-                        if (topR > 0 || botR > 0) FillRoundRect(g, brHover, rr, S(10f));
+                        if (i == 0 || i == 6) FillRoundRect(g, brHover, rr, S(10f));
                         else g.FillRectangle(brHover, rr);
                     }
                     if (i > 0)
@@ -2976,16 +3658,44 @@ namespace HakimiPet
             }
         }
 
+        private void DrawToyMiniIcon(Graphics g, int idx, float cx, float cy, Color col)
+        {
+            using (Pen p = new Pen(col, S(1.4f)) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+            using (SolidBrush b = new SolidBrush(col))
+            {
+                if (idx == 0)
+                {
+                    // Thin vector wand + tiny 4-pt star
+                    g.DrawLine(p, cx - S(4.5f), cy + S(4.5f), cx + S(2.5f), cy - S(2.5f));
+                    g.FillEllipse(b, cx + S(1.5f), cy - S(5.5f), S(3.5f), S(3.5f));
+                }
+                else if (idx == 1)
+                {
+                    // Thin vector fish silhouette
+                    g.DrawEllipse(p, cx - S(4.5f), cy - S(3f), S(7f), S(6f));
+                    g.DrawLine(p, cx + S(2.5f), cy, cx + S(5.5f), cy - S(2.8f));
+                    g.DrawLine(p, cx + S(2.5f), cy, cx + S(5.5f), cy + S(2.8f));
+                }
+                else
+                {
+                    // Thin vector starlight ball
+                    g.DrawEllipse(p, cx - S(4.5f), cy - S(4.5f), S(9f), S(9f));
+                    g.FillEllipse(b, cx - S(1.4f), cy - S(1.4f), S(2.8f), S(2.8f));
+                }
+            }
+        }
+
         private string HitTestId(Point pt)
         {
             if (_rcClose.Contains(pt)) return "close";
+            for (int i = 0; i < 3; i++) if (_rcToyBtns[i].Contains(pt)) return "toy_" + i;
             if (_rcSkinTall.Contains(pt)) return "skin_tall";
             if (_rcSkinChibi.Contains(pt)) return "skin_chibi";
             for (int i = 0; i < 4; i++) if (_rcStyles[i].Contains(pt)) return "style_" + i;
             if (_rcReset.Contains(pt)) return "reset";
             for (int i = 0; i < 3; i++) if (_rcSliderHit[i].Contains(pt)) return "slider_" + i;
             for (int i = 0; i < 3; i++) if (_rcModes[i].Contains(pt)) return "mode_" + i;
-            for (int i = 0; i < 5; i++) if (_rcToggleRows[i].Contains(pt)) return "tog_" + i;
+            for (int i = 0; i < 7; i++) if (_rcToggleRows[i].Contains(pt)) return "tog_" + i;
             if (_rcExit.Contains(pt)) return "exit";
             return "";
         }
@@ -3030,6 +3740,9 @@ namespace HakimiPet
                 Hide();
                 _owner.NotifyPanelHidden();
             }
+            else if (hit == "toy_0") { _owner.ToggleWandFromPanel(); }
+            else if (hit == "toy_1") { _owner.SpawnFishFromPanel(); }
+            else if (hit == "toy_2") { _owner.SpawnBallFromPanel(); }
             else if (hit == "skin_tall")
             {
                 _owner.ApplySkinFromPanel(PetSkin.Tall);
@@ -3057,11 +3770,13 @@ namespace HakimiPet
                 _owner.ApplyPatrolModeFromPanel((PatrolMode)idx);
                 Invalidate();
             }
-            else if (hit == "tog_0") { _owner.SetClickThroughFromPanel(!_owner.CurrentClickThrough); Invalidate(); }
-            else if (hit == "tog_1") { _owner.SetTypingReactFromPanel(!_owner.CurrentTypingReact); Invalidate(); }
-            else if (hit == "tog_2") { _owner.SetCareBubbleFromPanel(!_owner.CurrentCareBubble); Invalidate(); }
-            else if (hit == "tog_3") { _owner.SetPausedFromPanel(!_owner.CurrentPaused); Invalidate(); }
-            else if (hit == "tog_4") { _owner.SetAutoStartFromPanel(!_owner.CurrentAutoStart); Invalidate(); }
+            else if (hit == "tog_0") { _owner.SetMusicReactFromPanel(!_owner.CurrentMusicReact); Invalidate(); }
+            else if (hit == "tog_1") { _owner.SetSoundFxFromPanel(!_owner.CurrentSoundFx); Invalidate(); }
+            else if (hit == "tog_2") { _owner.SetClickThroughFromPanel(!_owner.CurrentClickThrough); Invalidate(); }
+            else if (hit == "tog_3") { _owner.SetTypingReactFromPanel(!_owner.CurrentTypingReact); Invalidate(); }
+            else if (hit == "tog_4") { _owner.SetCareBubbleFromPanel(!_owner.CurrentCareBubble); Invalidate(); }
+            else if (hit == "tog_5") { _owner.SetPausedFromPanel(!_owner.CurrentPaused); Invalidate(); }
+            else if (hit == "tog_6") { _owner.SetAutoStartFromPanel(!_owner.CurrentAutoStart); Invalidate(); }
             else if (hit == "exit")
             {
                 _owner.RequestExitFromPanel();
@@ -3106,6 +3821,459 @@ namespace HakimiPet
                 _hoverId = "";
                 Cursor = Cursors.Default;
                 Invalidate();
+            }
+        }
+    }
+
+    // Lightweight click-through overlay for Starlight Wand, Fish Treats & Bouncy StarBalls (0% CPU when idle)
+    internal class PetPropsOverlay : Form
+    {
+        private bool _visible = false;
+
+        public PetPropsOverlay()
+        {
+            FormBorderStyle = FormBorderStyle.None;
+            ShowInTaskbar = false;
+            TopMost = true;
+            StartPosition = FormStartPosition.Manual;
+            Bounds = new Rectangle(-3000, -3000, 100, 100);
+        }
+
+        protected override bool ShowWithoutActivation { get { return true; } }
+
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                CreateParams cp = base.CreateParams;
+                cp.ExStyle |= NativeMethods.WS_EX_LAYERED
+                            | NativeMethods.WS_EX_TRANSPARENT
+                            | NativeMethods.WS_EX_TOOLWINDOW
+                            | NativeMethods.WS_EX_TOPMOST
+                            | NativeMethods.WS_EX_NOACTIVATE;
+                return cp;
+            }
+        }
+
+        public void RenderOverlay(bool wandActive, Point cursor, List<ToyProp> toys, float dpi, double phase)
+        {
+            bool need = wandActive || (toys != null && toys.Count > 0);
+            if (!need)
+            {
+                if (_visible && IsHandleCreated)
+                {
+                    _visible = false;
+                    NativeMethods.ShowWindow(Handle, NativeMethods.SW_HIDE);
+                }
+                return;
+            }
+
+            if (!IsHandleCreated) CreateHandle();
+            Rectangle bounds = Screen.PrimaryScreen.Bounds;
+            int w = bounds.Width;
+            int h = bounds.Height;
+
+            if (!_visible)
+            {
+                _visible = true;
+                NativeMethods.ShowWindow(Handle, NativeMethods.SW_SHOWNOACTIVATE);
+            }
+
+            using (Bitmap bmp = new Bitmap(w, h, PixelFormat.Format32bppArgb))
+            using (Graphics g = Graphics.FromImage(bmp))
+            {
+                g.Clear(Color.Transparent);
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+
+                // 1. Draw dropped Fish Treats & Bouncy Starlight Balls
+                if (toys != null)
+                {
+                    foreach (ToyProp t in toys)
+                    {
+                        float lx = t.X - bounds.Left;
+                        float ly = t.Y - bounds.Top;
+                        GraphicsState gs = g.Save();
+                        g.TranslateTransform(lx, ly);
+                        g.RotateTransform(t.Rotation);
+                        if (t.Kind == ToyKind.Fish)
+                        {
+                            DrawFishBiscuit(g, dpi);
+                        }
+                        else
+                        {
+                            DrawStarBall(g, dpi, phase);
+                        }
+                        g.Restore(gs);
+                    }
+                }
+
+                // 2. Draw Starlight Cat-Wand near cursor
+                if (wandActive)
+                {
+                    float cx = cursor.X - bounds.Left;
+                    float cy = cursor.Y - bounds.Top;
+                    DrawStarlightWand(g, cx, cy, dpi, phase);
+                }
+
+                PushBitmap(bmp, bounds.Left, bounds.Top, w, h);
+            }
+        }
+
+        private void DrawFishBiscuit(Graphics g, float dpi)
+        {
+            float s = dpi;
+            using (SolidBrush body = new SolidBrush(Color.FromArgb(245, 245, 178, 72)))
+            using (SolidBrush belly = new SolidBrush(Color.FromArgb(230, 254, 232, 176)))
+            using (Pen rim = new Pen(Color.FromArgb(235, 180, 102, 24), 1.6f * s))
+            using (SolidBrush eye = new SolidBrush(Color.FromArgb(245, 58, 42, 32)))
+            {
+                // Tail triangle
+                PointF[] tail = new PointF[]
+                {
+                    new PointF(7f * s, 0f),
+                    new PointF(16f * s, -7.5f * s),
+                    new PointF(14.5f * s, 0f),
+                    new PointF(16f * s, 7.5f * s)
+                };
+                g.FillPolygon(body, tail);
+                g.DrawPolygon(rim, tail);
+
+                // Plump fish body
+                RectangleF br = new RectangleF(-14f * s, -8.5f * s, 23f * s, 17f * s);
+                g.FillEllipse(body, br);
+                g.FillEllipse(belly, -9f * s, -2.5f * s, 14f * s, 8f * s);
+                g.DrawEllipse(rim, br);
+
+                // Cute eye & gill accent
+                g.FillEllipse(eye, -9.5f * s, -3.5f * s, 3.2f * s, 3.2f * s);
+                g.DrawArc(rim, -3f * s, -4.5f * s, 6f * s, 9f * s, -55, 110);
+            }
+        }
+
+        private void DrawStarBall(Graphics g, float dpi, double phase)
+        {
+            float r = 13.5f * dpi;
+            using (GraphicsPath gp = new GraphicsPath())
+            {
+                gp.AddEllipse(-r * 1.45f, -r * 1.45f, r * 2.9f, r * 2.9f);
+                using (PathGradientBrush glow = new PathGradientBrush(gp))
+                {
+                    glow.CenterColor = Color.FromArgb(145, 129, 140, 248);
+                    glow.SurroundColors = new Color[] { Color.FromArgb(0, 129, 140, 248) };
+                    g.FillPath(glow, gp);
+                }
+            }
+            using (LinearGradientBrush orb = new LinearGradientBrush(
+                new RectangleF(-r, -r, r * 2f, r * 2f),
+                Color.FromArgb(245, 196, 210, 255),
+                Color.FromArgb(245, 99, 102, 241),
+                45f))
+            using (Pen rim = new Pen(Color.FromArgb(235, 255, 255, 255), 1.4f * dpi))
+            {
+                g.FillEllipse(orb, -r, -r, r * 2f, r * 2f);
+                g.DrawEllipse(rim, -r, -r, r * 2f, r * 2f);
+            }
+            DrawFourPointStar(g, 0f, 0f, r * (0.58f + 0.08f * (float)Math.Sin(phase * 6.0)), Color.FromArgb(248, 255, 255, 255));
+        }
+
+        private void DrawStarlightWand(Graphics g, float cx, float cy, float dpi, double phase)
+        {
+            float s = dpi;
+            float sway = (float)Math.Sin(phase * 5.2) * 8f * s;
+            float starX = cx + sway;
+            float starY = cy + 24f * s;
+
+            // Delicate wand rod extending slightly upper-right from cursor
+            using (Pen rod = new Pen(Color.FromArgb(220, 110, 124, 245), 2.8f * s) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+            using (Pen rodHi = new Pen(Color.FromArgb(200, 240, 244, 255), 1.0f * s) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+            {
+                g.DrawLine(rod, cx + 26f * s, cy - 22f * s, cx, cy);
+                g.DrawLine(rodHi, cx + 24f * s, cy - 20f * s, cx + 2f * s, cy - 2f * s);
+            }
+            // Soft curved lavender string
+            using (Pen str = new Pen(Color.FromArgb(190, 165, 180, 252), 1.5f * s) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+            {
+                g.DrawBezier(str,
+                    new PointF(cx, cy),
+                    new PointF(cx + sway * 0.4f, cy + 9f * s),
+                    new PointF(starX - sway * 0.25f, cy + 16f * s),
+                    new PointF(starX, starY));
+            }
+            // Glowing dangling star
+            float sr = 11f * s;
+            using (GraphicsPath gp = new GraphicsPath())
+            {
+                gp.AddEllipse(starX - sr * 1.5f, starY - sr * 1.5f, sr * 3f, sr * 3f);
+                using (PathGradientBrush glow = new PathGradientBrush(gp))
+                {
+                    glow.CenterColor = Color.FromArgb(160, 0, 122, 255);
+                    glow.SurroundColors = new Color[] { Color.FromArgb(0, 0, 122, 255) };
+                    g.FillPath(glow, gp);
+                }
+            }
+            DrawFourPointStar(g, starX, starY, sr, Color.FromArgb(250, 255, 252, 224));
+        }
+
+        private void DrawFourPointStar(Graphics g, float cx, float cy, float r, Color col)
+        {
+            float inner = r * 0.28f;
+            PointF[] pts = new PointF[]
+            {
+                new PointF(cx, cy - r),
+                new PointF(cx + inner, cy - inner),
+                new PointF(cx + r, cy),
+                new PointF(cx + inner, cy + inner),
+                new PointF(cx, cy + r),
+                new PointF(cx - inner, cy + inner),
+                new PointF(cx - r, cy),
+                new PointF(cx - inner, cy - inner)
+            };
+            using (SolidBrush b = new SolidBrush(col))
+            {
+                g.FillPolygon(b, pts);
+            }
+        }
+
+        private void PushBitmap(Bitmap bmp, int x, int y, int w, int h)
+        {
+            IntPtr screenDc = NativeMethods.GetDC(IntPtr.Zero);
+            IntPtr memDc = NativeMethods.CreateCompatibleDC(screenDc);
+            IntPtr hBitmap = IntPtr.Zero;
+            IntPtr oldBitmap = IntPtr.Zero;
+            try
+            {
+                hBitmap = bmp.GetHbitmap(Color.FromArgb(0));
+                oldBitmap = NativeMethods.SelectObject(memDc, hBitmap);
+                NativeMethods.SIZE size = new NativeMethods.SIZE(w, h);
+                NativeMethods.POINT ptSrc = new NativeMethods.POINT(0, 0);
+                NativeMethods.POINT ptDst = new NativeMethods.POINT(x, y);
+                NativeMethods.BLENDFUNCTION blend = new NativeMethods.BLENDFUNCTION();
+                blend.BlendOp = NativeMethods.AC_SRC_OVER;
+                blend.BlendFlags = 0;
+                blend.SourceConstantAlpha = 255;
+                blend.AlphaFormat = NativeMethods.AC_SRC_ALPHA;
+                NativeMethods.UpdateLayeredWindow(Handle, screenDc, ref ptDst, ref size, memDc, ref ptSrc, 0, ref blend, NativeMethods.ULW_ALPHA);
+            }
+            finally
+            {
+                if (screenDc != IntPtr.Zero) NativeMethods.ReleaseDC(IntPtr.Zero, screenDc);
+                if (hBitmap != IntPtr.Zero)
+                {
+                    NativeMethods.SelectObject(memDc, oldBitmap);
+                    NativeMethods.DeleteObject(hBitmap);
+                }
+                if (memDc != IntPtr.Zero) NativeMethods.DeleteDC(memDc);
+            }
+        }
+    }
+
+    // Zero-dependency Windows Core Audio peak meter (reads playback speaker scalar only, NEVER records audio)
+    internal class SystemAudioMeter : IDisposable
+    {
+        [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")]
+        private class MMDeviceEnumeratorCom { }
+
+        [Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        private interface IMMDeviceEnumerator
+        {
+            int NotImpl1();
+            [PreserveSig]
+            int GetDefaultAudioEndpoint(int dataFlow, int role, out IMMDevice ppDevice);
+        }
+
+        [Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        private interface IMMDevice
+        {
+            [PreserveSig]
+            int Activate(ref Guid iid, int dwClsCtx, IntPtr pActivationParams, [MarshalAs(UnmanagedType.IUnknown)] out object ppInterface);
+        }
+
+        [Guid("C02216F6-8C67-4B5B-9D00-D008E73E0064"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        private interface IAudioMeterInformation
+        {
+            [PreserveSig]
+            int GetPeakValue(out float pfPeak);
+        }
+
+        private IAudioMeterInformation _meter;
+        private DateTime _nextInitUtc = DateTime.MinValue;
+
+        public float GetPeakLevel()
+        {
+            try
+            {
+                if (_meter == null)
+                {
+                    if (DateTime.UtcNow < _nextInitUtc) return 0f;
+                    _nextInitUtc = DateTime.UtcNow.AddSeconds(5);
+                    InitMeter();
+                }
+                if (_meter == null) return 0f;
+                float peak;
+                int hr = _meter.GetPeakValue(out peak);
+                if (hr != 0)
+                {
+                    ReleaseMeter();
+                    return 0f;
+                }
+                return peak;
+            }
+            catch
+            {
+                ReleaseMeter();
+                return 0f;
+            }
+        }
+
+        private void InitMeter()
+        {
+            IMMDeviceEnumerator en = null;
+            IMMDevice dev = null;
+            try
+            {
+                en = (IMMDeviceEnumerator)(new MMDeviceEnumeratorCom());
+                if (en.GetDefaultAudioEndpoint(0, 1, out dev) == 0 && dev != null)
+                {
+                    Guid iid = typeof(IAudioMeterInformation).GUID;
+                    object obj;
+                    if (dev.Activate(ref iid, 23, IntPtr.Zero, out obj) == 0 && obj != null)
+                    {
+                        _meter = (IAudioMeterInformation)obj;
+                    }
+                }
+            }
+            catch
+            {
+                ReleaseMeter();
+            }
+            finally
+            {
+                if (dev != null) try { Marshal.ReleaseComObject(dev); } catch { }
+                if (en != null) try { Marshal.ReleaseComObject(en); } catch { }
+            }
+        }
+
+        private void ReleaseMeter()
+        {
+            if (_meter != null)
+            {
+                try { Marshal.ReleaseComObject(_meter); } catch { }
+                _meter = null;
+            }
+        }
+
+        public void Dispose()
+        {
+            ReleaseMeter();
+        }
+    }
+
+    // Pure-memory gentle procedural WAV sound synthesizer (zero external audio files, off by default)
+    internal static class SoftSynthSfx
+    {
+        private static readonly byte[] PopWav = BuildChirp(520, 780, 65, 0.14);
+        private static readonly byte[] BounceWav = BuildChirp(340, 690, 95, 0.15);
+        private static readonly byte[] CrunchWav = BuildDoubleTap(480, 620, 95, 0.13);
+        private static readonly byte[] LevelUpWav = BuildArpeggio(new double[] { 523.25, 659.25, 783.99 }, 75, 0.15);
+
+        public static void PlayPop() { PlayBytes(PopWav); }
+        public static void PlayBounce() { PlayBytes(BounceWav); }
+        public static void PlayCrunch() { PlayBytes(CrunchWav); }
+        public static void PlayLevelUp() { PlayBytes(LevelUpWav); }
+
+        private static void PlayBytes(byte[] wav)
+        {
+            if (wav == null || wav.Length == 0) return;
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                try
+                {
+                    using (MemoryStream ms = new MemoryStream(wav, false))
+                    using (SoundPlayer sp = new SoundPlayer(ms))
+                    {
+                        sp.PlaySync();
+                    }
+                }
+                catch { }
+            });
+        }
+
+        private static byte[] BuildChirp(double f0, double f1, int ms, double vol)
+        {
+            int sr = 22050;
+            int n = Math.Max(1, sr * ms / 1000);
+            short[] pcm = new short[n];
+            double phase = 0;
+            for (int i = 0; i < n; i++)
+            {
+                double t = (double)i / n;
+                double env = Math.Sin(t * Math.PI);
+                double freq = f0 + (f1 - f0) * t;
+                phase += 2.0 * Math.PI * freq / sr;
+                pcm[i] = (short)(Math.Sin(phase) * env * vol * 32767.0);
+            }
+            return WrapWav(pcm, sr);
+        }
+
+        private static byte[] BuildDoubleTap(double f1, double f2, int ms, double vol)
+        {
+            int sr = 22050;
+            int n = Math.Max(1, sr * ms / 1000);
+            short[] pcm = new short[n];
+            double phase = 0;
+            for (int i = 0; i < n; i++)
+            {
+                double t = (double)i / n;
+                double local = t < 0.45 ? (t / 0.45) : (t > 0.55 ? ((t - 0.55) / 0.45) : 0.0);
+                double env = local > 0 ? Math.Sin(local * Math.PI) : 0.0;
+                double freq = t < 0.5 ? f1 : f2;
+                phase += 2.0 * Math.PI * freq / sr;
+                pcm[i] = (short)(Math.Sin(phase) * env * vol * 32767.0);
+            }
+            return WrapWav(pcm, sr);
+        }
+
+        private static byte[] BuildArpeggio(double[] notes, int noteMs, double vol)
+        {
+            int sr = 22050;
+            int per = Math.Max(1, sr * noteMs / 1000);
+            short[] pcm = new short[per * notes.Length];
+            for (int k = 0; k < notes.Length; k++)
+            {
+                double phase = 0;
+                for (int i = 0; i < per; i++)
+                {
+                    double t = (double)i / per;
+                    double env = Math.Sin(t * Math.PI);
+                    phase += 2.0 * Math.PI * notes[k] / sr;
+                    pcm[k * per + i] = (short)(Math.Sin(phase) * env * vol * 32767.0);
+                }
+            }
+            return WrapWav(pcm, sr);
+        }
+
+        private static byte[] WrapWav(short[] pcm, int sr)
+        {
+            int dataBytes = pcm.Length * 2;
+            using (MemoryStream ms = new MemoryStream(44 + dataBytes))
+            using (BinaryWriter bw = new BinaryWriter(ms))
+            {
+                bw.Write(Encoding.ASCII.GetBytes("RIFF"));
+                bw.Write(36 + dataBytes);
+                bw.Write(Encoding.ASCII.GetBytes("WAVE"));
+                bw.Write(Encoding.ASCII.GetBytes("fmt "));
+                bw.Write(16);
+                bw.Write((short)1);
+                bw.Write((short)1);
+                bw.Write(sr);
+                bw.Write(sr * 2);
+                bw.Write((short)2);
+                bw.Write((short)16);
+                bw.Write(Encoding.ASCII.GetBytes("data"));
+                bw.Write(dataBytes);
+                for (int i = 0; i < pcm.Length; i++) bw.Write(pcm[i]);
+                return ms.ToArray();
             }
         }
     }
