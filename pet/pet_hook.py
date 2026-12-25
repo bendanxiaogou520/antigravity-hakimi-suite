@@ -10,8 +10,9 @@ from pathlib import Path
 BASE_DIR = Path(__file__).resolve().parent
 STATE_PATH = BASE_DIR / "state.json"
 TMP_PATH = BASE_DIR / "state.json.tmp"
-THROTTLE_SECONDS = 28.0
-STOP_MIN_GAP_SECONDS = 12.0
+PHASE_SWITCH_GAP_SECONDS = 8.0
+SAME_PHASE_GAP_SECONDS = 22.0
+STOP_MIN_GAP_SECONDS = 4.0
 
 
 def load_prev_state() -> dict:
@@ -25,36 +26,43 @@ def load_prev_state() -> dict:
     return {}
 
 
-def pick_pre_tool_text(tool_name: str) -> str:
-    # 75% minimal comic symbols, 25% relaxed natural short words (zero AI tsundere tropes)
-    if random.random() < 0.75:
-        t = (tool_name or "").lower()
-        if any(k in t for k in ("read_file", "read_slices", "search", "list_", "outline")):
-            return random.choice(["…", "· · ·", "…"])
-        if any(k in t for k in ("run_command", "run_checks")):
-            return random.choice(["!", "…", "!"])
-        if "ask_question" in t:
-            return "?"
-        if any(k in t for k in ("edit_file", "write_file", "apply_edits")):
-            return random.choice(["♪", "…"])
-        return random.choice(["…", "· · ·"])
-
+def classify_tool(tool_name: str):
     t = (tool_name or "").lower()
-    if any(k in t for k in ("read_file", "read_slices", "search", "list_", "outline")):
-        return random.choice(["看下这个", "找找看", "翻一翻"])
+    if any(k in t for k in ("read_file", "read_slices", "quick_outline", "list_")):
+        return "read", ["看文件中…", "翻翻代码…", "读一下…"]
+    if any(k in t for k in ("search_web", "browser")):
+        return "web", ["上网查查…", "翻资料中…"]
+    if any(k in t for k in ("batch_search", "ctx_search", "grep", "find")):
+        return "search", ["找找看…", "搜一下…"]
     if any(k in t for k in ("edit_file", "write_file", "apply_edits")):
-        return random.choice(["改点东西", "写着呢", "调一下"])
-    if any(k in t for k in ("run_command", "run_checks")):
-        return random.choice(["在跑了", "试一下", "跑个命令"])
+        return "edit", ["改代码中…", "写点东西…", "调一下…"]
+    if any(k in t for k in ("run_command", "run_checks", "ctx_execute")):
+        return "exec", ["跑命令中…", "验证一下…"]
     if "ask_question" in t:
-        return random.choice(["等你选", "看下这里"])
-    return random.choice(["忙着呢", "处理中"])
+        return "ask", ["等你选哦", "看下这里"]
+    if any(k in t for k in ("invoke_subagent", "run_workflow")):
+        return "agent", ["叫帮手中…", "分头忙着…"]
+    return "work", ["处理中…", "忙着呢…"]
+
+
+def pick_pre_tool(tool_name: str):
+    phase, phrases = classify_tool(tool_name)
+    if phase != "ask" and random.random() < 0.20:
+        cue_map = {
+            "read": "…",
+            "search": "· · ·",
+            "edit": "♪",
+            "exec": "!",
+            "web": "…",
+            "agent": "♪",
+            "work": "…",
+        }
+        return phase, cue_map.get(phase, "…")
+    return phase, random.choice(phrases)
 
 
 def pick_stop_text() -> str:
-    if random.random() < 0.35:
-        return "♪"
-    return random.choice(["好啦", "弄完了", "搞定", "收工"])
+    return random.choice(["搞定 ✓", "好啦 ✓", "弄完了", "收工 ♪"])
 
 
 def main():
@@ -83,9 +91,11 @@ def main():
     now = time.time()
     prev = load_prev_state()
     last_bubble_ts = float(prev.get("last_bubble_ts", 0.0) or 0.0)
+    prev_phase = str(prev.get("phase", "") or "")
 
     if event == "stop":
         busy = False
+        phase = "idle"
         if now - last_bubble_ts >= STOP_MIN_GAP_SECONDS:
             text = pick_stop_text()
             last_bubble_ts = now
@@ -95,8 +105,10 @@ def main():
             silent = True
     else:
         busy = True
-        if now - last_bubble_ts >= THROTTLE_SECONDS:
-            text = pick_pre_tool_text(tool_name)
+        phase, candidate = pick_pre_tool(tool_name)
+        min_gap = PHASE_SWITCH_GAP_SECONDS if (phase != prev_phase or phase == "ask") else SAME_PHASE_GAP_SECONDS
+        if now - last_bubble_ts >= min_gap:
+            text = candidate
             last_bubble_ts = now
             silent = False
         else:
@@ -106,6 +118,7 @@ def main():
     payload = {
         "ts": now,
         "event": event,
+        "phase": phase,
         "busy": busy,
         "silent": silent,
         "last_bubble_ts": last_bubble_ts,

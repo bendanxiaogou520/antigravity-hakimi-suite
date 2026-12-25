@@ -27,6 +27,14 @@ namespace HakimiPet
             _mutex = new Mutex(true, "Local\\HakimiStarlightDesktopPet", out createdNew);
             if (!createdNew)
             {
+                try
+                {
+                    using (EventWaitHandle ev = EventWaitHandle.OpenExisting("Local\\HakimiStarlightOpenPanel"))
+                    {
+                        ev.Set();
+                    }
+                }
+                catch { }
                 return;
             }
 
@@ -195,6 +203,9 @@ namespace HakimiPet
         [DllImport("user32.dll")]
         public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
 
+        [DllImport("user32.dll")]
+        public static extern bool SetForegroundWindow(IntPtr hWnd);
+
         [DllImport("user32.dll", SetLastError = true)]
         public static extern IntPtr SetWindowsHookEx(int idHook, LowLevelKeyboardProc lpfn, IntPtr hMod, uint dwThreadId);
 
@@ -206,6 +217,12 @@ namespace HakimiPet
 
         [DllImport("kernel32.dll", CharSet = CharSet.Auto)]
         public static extern IntPtr GetModuleHandle(string lpModuleName);
+
+        public const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
+        public const int DWMWCP_ROUND = 2;
+
+        [DllImport("dwmapi.dll")]
+        public static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
     }
 
     enum PetSkin
@@ -334,21 +351,11 @@ namespace HakimiPet
         private SkinPack _chibiPack;
 
         private NotifyIcon _trayIcon;
-        private ContextMenuStrip _menu;
-        private ToolStripMenuItem _menuSkinTall;
-        private ToolStripMenuItem _menuSkinChibi;
-        private ToolStripMenuItem _menuStylePixel;
-        private ToolStripMenuItem _menuStyleCel;
-        private ToolStripMenuItem _menuStyleSketch;
-        private ToolStripMenuItem _menuStyleOriginal;
-        private ToolStripMenuItem _menuModeDual;
-        private ToolStripMenuItem _menuModeTaskbar;
-        private ToolStripMenuItem _menuModeAgy;
-        private ToolStripMenuItem _menuClickThrough;
-        private ToolStripMenuItem _menuTypingReact;
-        private ToolStripMenuItem _menuCareBubble;
-        private ToolStripMenuItem _menuAutoStart;
-        private ToolStripMenuItem _menuPause;
+        private HakimiControlPanel _panel;
+        private EventWaitHandle _openPanelEvent;
+        private DateTime _panelClosedAtUtc = DateTime.MinValue;
+        private DateTime _lastTrayClickUtc = DateTime.MinValue;
+        private Dictionary<ArtStyle, Bitmap> _styleThumbs = new Dictionary<ArtStyle, Bitmap>();
 
         private System.Windows.Forms.Timer _timer;
         private Stopwatch _clock = new Stopwatch();
@@ -914,11 +921,8 @@ namespace HakimiPet
             _chibiPack = newChibi;
             _artStyle = nextStyle;
 
-            if (_menuStylePixel != null) _menuStylePixel.Checked = (_artStyle == ArtStyle.Pixel);
-            if (_menuStyleCel != null) _menuStyleCel.Checked = (_artStyle == ArtStyle.Cel);
-            if (_menuStyleSketch != null) _menuStyleSketch.Checked = (_artStyle == ArtStyle.Sketch);
-            if (_menuStyleOriginal != null) _menuStyleOriginal.Checked = (_artStyle == ArtStyle.Original);
             if (_trayIcon != null) _trayIcon.Icon = ActivePack.TrayIcon ?? SystemIcons.Application;
+            if (_panel != null && _panel.Visible) _panel.RefreshState();
 
             if (oldTall != null) oldTall.Dispose();
             if (oldChibi != null) oldChibi.Dispose();
@@ -968,21 +972,168 @@ namespace HakimiPet
                 || text == "zzZ" || text == "· · ·" || text == "…!" || text == "·";
         }
 
+        internal PetSkin CurrentSkin { get { return _skin; } }
+        internal ArtStyle CurrentArtStyle { get { return _artStyle; } }
+        internal PatrolMode CurrentPatrolMode { get { return _patrolMode; } }
+        internal float CurrentScale { get { return _petScale; } }
+        internal int CurrentOffsetX { get { return _offsetX; } }
+        internal int CurrentOffsetY { get { return _offsetY; } }
+        internal bool CurrentClickThrough { get { return _clickThrough; } }
+        internal bool CurrentTypingReact { get { return _typingReact; } }
+        internal bool CurrentCareBubble { get { return _careBubble; } }
+        internal bool CurrentAutoStart { get { return _autoStart; } }
+        internal bool CurrentPaused { get { return _paused; } }
+        internal bool CurrentAgyBusy { get { return _agyBusy; } }
+
+        internal Bitmap GetStyleThumbnail(ArtStyle style)
+        {
+            Bitmap cached;
+            if (_styleThumbs.TryGetValue(style, out cached) && cached != null) return cached;
+
+            try
+            {
+                string assetsDir = Path.Combine(_baseDir, "assets");
+                string origChibi = Path.Combine(assetsDir, "chibi");
+                string sub = GetStyleFolderName(style);
+                string dir = string.IsNullOrEmpty(sub) ? origChibi : Path.Combine(assetsDir, sub, "chibi");
+                string path = ResolveSpritePath(dir, origChibi, "idle_wave.png");
+                if (!File.Exists(path)) return null;
+
+                using (Bitmap src = new Bitmap(path))
+                {
+                    Bitmap thumb = new Bitmap(96, 96, PixelFormat.Format32bppArgb);
+                    using (Graphics g = Graphics.FromImage(thumb))
+                    {
+                        g.Clear(Color.Transparent);
+                        if (style == ArtStyle.Pixel)
+                        {
+                            g.InterpolationMode = InterpolationMode.NearestNeighbor;
+                            g.PixelOffsetMode = PixelOffsetMode.Half;
+                        }
+                        else
+                        {
+                            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                            g.SmoothingMode = SmoothingMode.HighQuality;
+                        }
+
+                        // Crop upper portrait region neatly so Hakimi's face fills the thumbnail cleanly
+                        int cropW = src.Width;
+                        int cropH = Math.Min(src.Height, (int)(src.Width * 1.02f));
+                        int sx = 0;
+                        int sy = 0;
+                        float scale = Math.Min(92f / cropW, 92f / cropH);
+                        int dw = (int)Math.Round(cropW * scale);
+                        int dh = (int)Math.Round(cropH * scale);
+                        int dx = (96 - dw) / 2;
+                        int dy = (96 - dh) / 2 + 2;
+                        g.DrawImage(src, new Rectangle(dx, dy, dw, dh), new Rectangle(sx, sy, cropW, cropH), GraphicsUnit.Pixel);
+                    }
+                    _styleThumbs[style] = thumb;
+                    return thumb;
+                }
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        internal void ApplySkinFromPanel(PetSkin skin)
+        {
+            SwitchSkin(skin);
+        }
+
+        internal void ApplyArtStyleFromPanel(ArtStyle style)
+        {
+            SwitchArtStyle(style);
+        }
+
+        internal void ApplyPatrolModeFromPanel(PatrolMode mode)
+        {
+            SetPatrolMode(mode);
+        }
+
+        internal void ApplyTransformLive(float scale, int offX, int offY, bool persist)
+        {
+            _petScale = Math.Max(0.6f, Math.Min(1.6f, scale));
+            _offsetX = Math.Max(-300, Math.Min(300, offX));
+            _offsetY = Math.Max(-200, Math.Min(200, offY));
+            _nextWindowScan = 0;
+            if (persist) SaveConfig();
+        }
+
+        internal void ResetTransformFromPanel()
+        {
+            _petScale = 1.0f;
+            _offsetX = 0;
+            _offsetY = 0;
+            _edgePeekSide = 0;
+            SaveConfig();
+            _nextWindowScan = 0;
+            PickNextRun();
+            ShowBubble("恢复默认啦", 1.8);
+        }
+
+        internal void SetClickThroughFromPanel(bool val)
+        {
+            _clickThrough = val;
+            ApplyClickThroughStyle(_clickThrough);
+            SaveConfig();
+            ShowBubble(_clickThrough ? "穿透已开" : "恢复点击", 2.0);
+        }
+
+        internal void SetTypingReactFromPanel(bool val)
+        {
+            _typingReact = val;
+            SaveConfig();
+        }
+
+        internal void SetCareBubbleFromPanel(bool val)
+        {
+            _careBubble = val;
+            SaveConfig();
+        }
+
+        internal void SetPausedFromPanel(bool val)
+        {
+            _paused = val;
+        }
+
+        internal void SetAutoStartFromPanel(bool val)
+        {
+            _autoStart = val;
+            ApplyAutoStartRegistry(_autoStart);
+            SaveConfig();
+        }
+
+        internal void RequestExitFromPanel()
+        {
+            if (_panel != null) _panel.Hide();
+            if (_trayIcon != null) _trayIcon.Visible = false;
+            if (_timer != null) _timer.Stop();
+            Close();
+            Application.ExitThread();
+        }
+
+        internal void NotifyPanelHidden()
+        {
+            _panelClosedAtUtc = DateTime.UtcNow;
+        }
+
         private void SwitchSkin(PetSkin nextSkin)
         {
             if (_skin == nextSkin) return;
             _skin = nextSkin;
             _sleepZs.Clear();
             _sleepZTimer = 0.25;
-            if (_menuSkinTall != null) _menuSkinTall.Checked = (_skin == PetSkin.Tall);
-            if (_menuSkinChibi != null) _menuSkinChibi.Checked = (_skin == PetSkin.Chibi);
             if (_trayIcon != null)
             {
                 _trayIcon.Icon = ActivePack.TrayIcon ?? SystemIcons.Application;
                 _trayIcon.Text = _skin == PetSkin.Tall
-                    ? "哈基米桌宠 · 少女立绘版（双击秒切 Q 版）"
-                    : "哈基米桌宠 · Q版萌妹版（双击秒切少女版）";
+                    ? "哈基米桌宠 · 少女立绘版（点开控制卡片 / 双击切Q版）"
+                    : "哈基米桌宠 · Q版萌妹版（点开控制卡片 / 双击切少女版）";
             }
+            if (_panel != null && _panel.Visible) _panel.RefreshState();
             ShowBubble(_skin == PetSkin.Tall ? "换少女版啦" : "换 Q 版啦", 2.0);
             SaveConfig();
             _nextWindowScan = 0;
@@ -991,9 +1142,7 @@ namespace HakimiPet
         private void SetPatrolMode(PatrolMode mode)
         {
             _patrolMode = mode;
-            if (_menuModeDual != null) _menuModeDual.Checked = (mode == PatrolMode.SmartDual);
-            if (_menuModeTaskbar != null) _menuModeTaskbar.Checked = (mode == PatrolMode.TaskbarOnly);
-            if (_menuModeAgy != null) _menuModeAgy.Checked = (mode == PatrolMode.AntigravityOnly);
+            if (_panel != null && _panel.Visible) _panel.RefreshState();
             SaveConfig();
             _nextWindowScan = 0;
             if (mode == PatrolMode.SmartDual) ShowBubble("双栖模式", 1.8);
@@ -1001,166 +1150,65 @@ namespace HakimiPet
             else ShowBubble("只留输入框", 1.8);
         }
 
+        internal void ShowControlPanel(Point anchorScreen, bool fromTray)
+        {
+            if (_panel == null || _panel.IsDisposed)
+            {
+                _panel = new HakimiControlPanel(this);
+            }
+
+            if (_panel.Visible)
+            {
+                _panel.Hide();
+                return;
+            }
+
+            // Avoid instant reopen when clicking tray icon while panel was just dismissed by Deactivate
+            if (fromTray && (DateTime.UtcNow - _panelClosedAtUtc).TotalMilliseconds < 240)
+            {
+                return;
+            }
+
+            _panel.ShowNear(anchorScreen, fromTray);
+        }
+
         private void InitTrayAndMenu()
         {
-            _menu = new ContextMenuStrip();
-
-            ToolStripMenuItem titleItem = new ToolStripMenuItem("哈基米桌宠（完全体）");
-            titleItem.Enabled = false;
-            _menu.Items.Add(titleItem);
-            _menu.Items.Add(new ToolStripSeparator());
-
-            _menuSkinTall = new ToolStripMenuItem("少女立绘版（5.5头身）");
-            _menuSkinTall.Checked = (_skin == PetSkin.Tall);
-            _menuSkinTall.Click += (s, e) => SwitchSkin(PetSkin.Tall);
-            _menu.Items.Add(_menuSkinTall);
-
-            _menuSkinChibi = new ToolStripMenuItem("Q版萌妹版（2.3头身）");
-            _menuSkinChibi.Checked = (_skin == PetSkin.Chibi);
-            _menuSkinChibi.Click += (s, e) => SwitchSkin(PetSkin.Chibi);
-            _menu.Items.Add(_menuSkinChibi);
-
-            ToolStripMenuItem styleRoot = new ToolStripMenuItem("画风皮肤");
-            _menuStylePixel = new ToolStripMenuItem("32-bit 真像素（彩线描边）");
-            _menuStylePixel.Checked = (_artStyle == ArtStyle.Pixel);
-            _menuStylePixel.Click += (s, e) => SwitchArtStyle(ArtStyle.Pixel);
-            styleRoot.DropDownItems.Add(_menuStylePixel);
-
-            _menuStyleCel = new ToolStripMenuItem("日系手绘赛璐璐（VPet风）");
-            _menuStyleCel.Checked = (_artStyle == ArtStyle.Cel);
-            _menuStyleCel.Click += (s, e) => SwitchArtStyle(ArtStyle.Cel);
-            styleRoot.DropDownItems.Add(_menuStyleCel);
-
-            _menuStyleSketch = new ToolStripMenuItem("彩铅水彩（手账贴纸风）");
-            _menuStyleSketch.Checked = (_artStyle == ArtStyle.Sketch);
-            _menuStyleSketch.Click += (s, e) => SwitchArtStyle(ArtStyle.Sketch);
-            styleRoot.DropDownItems.Add(_menuStyleSketch);
-
-            _menuStyleOriginal = new ToolStripMenuItem("原版立绘（经典）");
-            _menuStyleOriginal.Checked = (_artStyle == ArtStyle.Original);
-            _menuStyleOriginal.Click += (s, e) => SwitchArtStyle(ArtStyle.Original);
-            styleRoot.DropDownItems.Add(_menuStyleOriginal);
-            _menu.Items.Add(styleRoot);
-
-            _menu.Items.Add(new ToolStripSeparator());
-
-            ToolStripMenuItem modeRoot = new ToolStripMenuItem("活动范围");
-            _menuModeDual = new ToolStripMenuItem("智能双栖（输入框 + 任务栏）");
-            _menuModeDual.Checked = (_patrolMode == PatrolMode.SmartDual);
-            _menuModeDual.Click += (s, e) => SetPatrolMode(PatrolMode.SmartDual);
-            modeRoot.DropDownItems.Add(_menuModeDual);
-
-            _menuModeTaskbar = new ToolStripMenuItem("全桌面任务栏巡逻");
-            _menuModeTaskbar.Checked = (_patrolMode == PatrolMode.TaskbarOnly);
-            _menuModeTaskbar.Click += (s, e) => SetPatrolMode(PatrolMode.TaskbarOnly);
-            modeRoot.DropDownItems.Add(_menuModeTaskbar);
-
-            _menuModeAgy = new ToolStripMenuItem("仅吸附 Antigravity 输入框");
-            _menuModeAgy.Checked = (_patrolMode == PatrolMode.AntigravityOnly);
-            _menuModeAgy.Click += (s, e) => SetPatrolMode(PatrolMode.AntigravityOnly);
-            modeRoot.DropDownItems.Add(_menuModeAgy);
-            _menu.Items.Add(modeRoot);
-
-            ToolStripMenuItem sizePosRoot = new ToolStripMenuItem("大小与位置");
-            sizePosRoot.DropDownItems.Add("放大一点 (+15%)", null, (s, e) =>
+            try
             {
-                _petScale = Math.Min(1.6f, _petScale + 0.15f);
-                SaveConfig();
-                _nextWindowScan = 0;
-            });
-            sizePosRoot.DropDownItems.Add("缩小一点 (-15%)", null, (s, e) =>
-            {
-                _petScale = Math.Max(0.6f, _petScale - 0.15f);
-                SaveConfig();
-                _nextWindowScan = 0;
-            });
-            sizePosRoot.DropDownItems.Add(new ToolStripSeparator());
-            sizePosRoot.DropDownItems.Add("向上微调 10px", null, (s, e) => { _offsetY -= 10; SaveConfig(); _nextWindowScan = 0; });
-            sizePosRoot.DropDownItems.Add("向下微调 10px", null, (s, e) => { _offsetY += 10; SaveConfig(); _nextWindowScan = 0; });
-            sizePosRoot.DropDownItems.Add("向左微调 20px", null, (s, e) => { _offsetX -= 20; SaveConfig(); _nextWindowScan = 0; });
-            sizePosRoot.DropDownItems.Add("向右微调 20px", null, (s, e) => { _offsetX += 20; SaveConfig(); _nextWindowScan = 0; });
-            sizePosRoot.DropDownItems.Add(new ToolStripSeparator());
-            sizePosRoot.DropDownItems.Add("重置大小与位置", null, (s, e) =>
-            {
-                _petScale = 1.0f;
-                _offsetX = 0;
-                _offsetY = 0;
-                _edgePeekSide = 0;
-                SaveConfig();
-                _nextWindowScan = 0;
-                PickNextRun();
-            });
-            _menu.Items.Add(sizePosRoot);
+                _openPanelEvent = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\HakimiStarlightOpenPanel");
+            }
+            catch { }
 
-            _menu.Items.Add(new ToolStripSeparator());
-
-            _menuClickThrough = new ToolStripMenuItem("专注穿透模式（防误触）");
-            _menuClickThrough.Checked = _clickThrough;
-            _menuClickThrough.Click += (s, e) =>
-            {
-                _clickThrough = !_clickThrough;
-                _menuClickThrough.Checked = _clickThrough;
-                ApplyClickThroughStyle(_clickThrough);
-                SaveConfig();
-                ShowBubble(_clickThrough ? "穿透已开" : "恢复点击", 2.0);
-            };
-            _menu.Items.Add(_menuClickThrough);
-
-            _menuTypingReact = new ToolStripMenuItem("打字节奏互动");
-            _menuTypingReact.Checked = _typingReact;
-            _menuTypingReact.Click += (s, e) =>
-            {
-                _typingReact = !_typingReact;
-                _menuTypingReact.Checked = _typingReact;
-                SaveConfig();
-            };
-            _menu.Items.Add(_menuTypingReact);
-
-            _menuCareBubble = new ToolStripMenuItem("定时关心气泡");
-            _menuCareBubble.Checked = _careBubble;
-            _menuCareBubble.Click += (s, e) =>
-            {
-                _careBubble = !_careBubble;
-                _menuCareBubble.Checked = _careBubble;
-                SaveConfig();
-            };
-            _menu.Items.Add(_menuCareBubble);
-
-            _menuAutoStart = new ToolStripMenuItem("开机自动启动");
-            _menuAutoStart.Checked = _autoStart;
-            _menuAutoStart.Click += (s, e) =>
-            {
-                _autoStart = !_autoStart;
-                _menuAutoStart.Checked = _autoStart;
-                ApplyAutoStartRegistry(_autoStart);
-                SaveConfig();
-            };
-            _menu.Items.Add(_menuAutoStart);
-
-            _menuPause = new ToolStripMenuItem("暂停乱跑");
-            _menuPause.Click += (s, e) =>
-            {
-                _paused = !_paused;
-                _menuPause.Text = _paused ? "继续乱跑" : "暂停乱跑";
-            };
-            _menu.Items.Add(_menuPause);
-
-            _menu.Items.Add(new ToolStripSeparator());
-            _menu.Items.Add("退出桌宠", null, (s, e) =>
-            {
-                _trayIcon.Visible = false;
-                if (_timer != null) _timer.Stop();
-                Close();
-                Application.ExitThread();
-            });
+            _panel = new HakimiControlPanel(this);
 
             _trayIcon = new NotifyIcon();
             _trayIcon.Icon = ActivePack.TrayIcon ?? SystemIcons.Application;
             _trayIcon.Text = _skin == PetSkin.Tall
-                ? "哈基米桌宠 · 少女立绘版（双击秒切 Q 版）"
-                : "哈基米桌宠 · Q版萌妹版（双击秒切少女版）";
-            _trayIcon.ContextMenuStrip = _menu;
-            _trayIcon.DoubleClick += (s, e) => SwitchSkin(_skin == PetSkin.Tall ? PetSkin.Chibi : PetSkin.Tall);
+                ? "哈基米桌宠 · 少女立绘版（点开控制卡片 / 双击切Q版）"
+                : "哈基米桌宠 · Q版萌妹版（点开控制卡片 / 双击切少女版）";
+            _trayIcon.MouseUp += (s, e) =>
+            {
+                if (e.Button == MouseButtons.Right)
+                {
+                    ShowControlPanel(Cursor.Position, true);
+                }
+                else if (e.Button == MouseButtons.Left)
+                {
+                    DateTime nowUtc = DateTime.UtcNow;
+                    if ((nowUtc - _lastTrayClickUtc).TotalMilliseconds <= SystemInformation.DoubleClickTime)
+                    {
+                        _lastTrayClickUtc = DateTime.MinValue;
+                        if (_panel != null && _panel.Visible) _panel.Hide();
+                        SwitchSkin(_skin == PetSkin.Tall ? PetSkin.Chibi : PetSkin.Tall);
+                    }
+                    else
+                    {
+                        _lastTrayClickUtc = nowUtc;
+                        ShowControlPanel(Cursor.Position, true);
+                    }
+                }
+            };
             _trayIcon.Visible = true;
         }
 
@@ -1172,7 +1220,7 @@ namespace HakimiPet
 
             if (e.Button == MouseButtons.Right)
             {
-                _menu.Show(Cursor.Position);
+                ShowControlPanel(Cursor.Position, false);
                 return;
             }
 
@@ -1551,7 +1599,21 @@ namespace HakimiPet
         private void PollAntigravityState(double now)
         {
             if (now < _nextStatePoll) return;
-            _nextStatePoll = now + 0.4;
+            _nextStatePoll = now + 0.35;
+
+            if (_openPanelEvent != null)
+            {
+                try
+                {
+                    if (_openPanelEvent.WaitOne(0))
+                    {
+                        Rectangle wa = Screen.PrimaryScreen.WorkingArea;
+                        ShowControlPanel(new Point(wa.Right - 24, wa.Bottom - 8), true);
+                    }
+                }
+                catch { }
+            }
+
             try
             {
                 if (!File.Exists(_stateJsonPath)) return;
@@ -1563,10 +1625,12 @@ namespace HakimiPet
                 Match mText = Regex.Match(raw, "\"text\"\\s*:\\s*\"([^\"]*)\"");
                 Match mEvt = Regex.Match(raw, "\"event\"\\s*:\\s*\"([^\"]+)\"");
                 Match mBusy = Regex.Match(raw, "\"busy\"\\s*:\\s*(true|false)");
+                Match mSilent = Regex.Match(raw, "\"silent\"\\s*:\\s*(true|false)");
 
                 string evt = mEvt.Success ? mEvt.Groups[1].Value : "";
                 string text = mText.Success ? Regex.Unescape(mText.Groups[1].Value) : "";
                 bool isBusy = mBusy.Success ? (mBusy.Groups[1].Value == "true") : (evt != "stop");
+                bool isSilent = mSilent.Success && mSilent.Groups[1].Value == "true";
 
                 _agyBusy = isBusy;
                 if (isBusy)
@@ -1580,7 +1644,7 @@ namespace HakimiPet
                 }
 
                 // Don't interrupt user dragging; respect silent throttle updates
-                if (_state == PetState.Dragging || string.IsNullOrEmpty(text)) return;
+                if (_state == PetState.Dragging || isSilent || string.IsNullOrEmpty(text)) return;
 
                 if (evt == "stop")
                 {
@@ -1590,10 +1654,10 @@ namespace HakimiPet
                         SpawnHearts(1);
                     }
                 }
-                else if (now - _lastToolBubbleAt >= 28.0)
+                else if (now - _lastToolBubbleAt >= 7.0)
                 {
                     _lastToolBubbleAt = now;
-                    ShowAmbientBubble(text, IsSymbolBubble(text) ? 1.8 : 2.6);
+                    ShowBubble(text, IsSymbolBubble(text) ? 1.8 : 2.8);
                 }
             }
             catch { }
@@ -2397,10 +2461,652 @@ namespace HakimiPet
         {
             if (_kbHookId != IntPtr.Zero) { NativeMethods.UnhookWindowsHookEx(_kbHookId); _kbHookId = IntPtr.Zero; }
             if (_timer != null) { _timer.Stop(); _timer.Dispose(); }
+            if (_openPanelEvent != null) { _openPanelEvent.Dispose(); _openPanelEvent = null; }
+            if (_panel != null) { _panel.Dispose(); _panel = null; }
             if (_trayIcon != null) { _trayIcon.Visible = false; _trayIcon.Dispose(); }
+            foreach (Bitmap tb in _styleThumbs.Values)
+            {
+                if (tb != null) tb.Dispose();
+            }
+            _styleThumbs.Clear();
             if (_tallPack != null) _tallPack.Dispose();
             if (_chibiPack != null) _chibiPack.Dispose();
             base.OnFormClosing(e);
+        }
+    }
+
+    // Apple iOS HIG Light-Mode Floating Control Card (zero external dependencies)
+    internal class HakimiControlPanel : Form
+    {
+        private static readonly Color BgCanvas = Color.FromArgb(242, 242, 247);      // iOS System Grouped Background #F2F2F7
+        private static readonly Color CardSurface = Color.FromArgb(255, 255, 255);   // Pure White Borderless Card
+        private static readonly Color SegTrack = Color.FromArgb(229, 229, 234);      // iOS System Gray 5 #E5E5EA
+        private static readonly Color Hairline = Color.FromArgb(232, 232, 237);      // Subtle Inset Separator
+        private static readonly Color InkPrimary = Color.FromArgb(28, 28, 30);       // #1C1C1E
+        private static readonly Color InkSecondary = Color.FromArgb(142, 142, 147);  // #8E8E93
+        private static readonly Color IosBlue = Color.FromArgb(0, 122, 255);         // #007AFF
+        private static readonly Color IosBlueWash = Color.FromArgb(235, 244, 255);   // Subtle Active Tint
+        private static readonly Color IosGreen = Color.FromArgb(52, 199, 89);        // #34C759
+        private static readonly Color IosRed = Color.FromArgb(255, 59, 48);          // #FF3B30
+        private static readonly Color HoverWash = Color.FromArgb(245, 245, 248);
+
+        private readonly PetForm _owner;
+        private float _scale = 1.0f;
+        private DateTime _shownAtUtc = DateTime.MinValue;
+
+        // Logical layout constants (scaled by _scale on paint & hit-test)
+        private const int LogicalW = 344;
+        private const int LogicalH = 604;
+
+        // Cached hit rects (in physical client pixels)
+        private RectangleF _rcClose;
+        private RectangleF _rcSkinTall;
+        private RectangleF _rcSkinChibi;
+        private RectangleF[] _rcStyles = new RectangleF[4];
+        private RectangleF _rcReset;
+        private RectangleF[] _rcSliderTracks = new RectangleF[3];
+        private RectangleF[] _rcSliderHit = new RectangleF[3];
+        private RectangleF[] _rcModes = new RectangleF[3];
+        private RectangleF[] _rcToggleRows = new RectangleF[5];
+        private RectangleF _rcExit;
+
+        private int _dragSliderIdx = -1;
+        private string _hoverId = "";
+
+        private static readonly ArtStyle[] StyleOrder = new ArtStyle[]
+        {
+            ArtStyle.Pixel, ArtStyle.Cel, ArtStyle.Sketch, ArtStyle.Original
+        };
+        private static readonly string[] StyleNames = new string[]
+        {
+            "真像素", "赛璐璐", "彩铅风", "原版"
+        };
+        private static readonly string[] ModeNames = new string[]
+        {
+            "智能双栖", "仅任务栏", "仅输入框"
+        };
+        private static readonly string[] ToggleNames = new string[]
+        {
+            "专注穿透（防误触）",
+            "打字节奏互动",
+            "定时关心气泡",
+            "暂停乱跑",
+            "开机自动启动"
+        };
+
+        public HakimiControlPanel(PetForm owner)
+        {
+            _owner = owner;
+            FormBorderStyle = FormBorderStyle.None;
+            ShowInTaskbar = false;
+            TopMost = true;
+            StartPosition = FormStartPosition.Manual;
+            BackColor = BgCanvas;
+            DoubleBuffered = true;
+            KeyPreview = true;
+            SetStyle(
+                ControlStyles.AllPaintingInWmPaint |
+                ControlStyles.UserPaint |
+                ControlStyles.OptimizedDoubleBuffer |
+                ControlStyles.ResizeRedraw,
+                true
+            );
+        }
+
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                CreateParams cp = base.CreateParams;
+                cp.ExStyle |= NativeMethods.WS_EX_TOOLWINDOW | NativeMethods.WS_EX_TOPMOST;
+                return cp;
+            }
+        }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            ApplyWin11RoundedCorners();
+        }
+
+        private void ApplyWin11RoundedCorners()
+        {
+            try
+            {
+                int pref = NativeMethods.DWMWCP_ROUND;
+                NativeMethods.DwmSetWindowAttribute(Handle, NativeMethods.DWMWA_WINDOW_CORNER_PREFERENCE, ref pref, sizeof(int));
+            }
+            catch { }
+        }
+
+        private float GetDpiScale()
+        {
+            try
+            {
+                if (IsHandleCreated)
+                {
+                    uint dpi = NativeMethods.GetDpiForWindow(Handle);
+                    if (dpi >= 96 && dpi <= 480) return dpi / 96.0f;
+                }
+            }
+            catch { }
+            return 1.0f;
+        }
+
+        public void ShowNear(Point anchorScreen, bool fromTray)
+        {
+            if (!IsHandleCreated) CreateHandle();
+            _scale = GetDpiScale();
+            int w = (int)Math.Round(LogicalW * _scale);
+            int h = (int)Math.Round(LogicalH * _scale);
+            Size = new Size(w, h);
+            ApplyWin11RoundedCorners();
+            BuildLayout();
+
+            Screen scr = Screen.FromPoint(anchorScreen);
+            Rectangle wa = scr.WorkingArea;
+            int margin = (int)Math.Round(12 * _scale);
+
+            int x;
+            int y;
+            if (fromTray)
+            {
+                x = Math.Min(wa.Right - w - margin, Math.Max(wa.Left + margin, anchorScreen.X - w / 2));
+                y = wa.Bottom - h - margin;
+            }
+            else
+            {
+                x = anchorScreen.X + margin;
+                if (x + w > wa.Right - margin) x = anchorScreen.X - w - margin;
+                x = Math.Max(wa.Left + margin, Math.Min(wa.Right - w - margin, x));
+                y = anchorScreen.Y - h / 2;
+                y = Math.Max(wa.Top + margin, Math.Min(wa.Bottom - h - margin, y));
+            }
+
+            Location = new Point(x, y);
+            _hoverId = "";
+            _dragSliderIdx = -1;
+            _shownAtUtc = DateTime.UtcNow;
+            Show();
+            NativeMethods.SetForegroundWindow(Handle);
+            Activate();
+            Invalidate();
+        }
+
+        public void RefreshState()
+        {
+            if (Visible) Invalidate();
+        }
+
+        protected override void OnDeactivate(EventArgs e)
+        {
+            base.OnDeactivate(e);
+            if ((DateTime.UtcNow - _shownAtUtc).TotalMilliseconds < 180) return;
+            _dragSliderIdx = -1;
+            if (Visible)
+            {
+                Hide();
+                _owner.NotifyPanelHidden();
+            }
+        }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            base.OnKeyDown(e);
+            if (e.KeyCode == Keys.Escape)
+            {
+                Hide();
+                _owner.NotifyPanelHidden();
+            }
+        }
+
+        private float S(float v) { return v * _scale; }
+
+        private void BuildLayout()
+        {
+            float pad = S(14f);
+            float cardW = S(LogicalW) - pad * 2f;
+
+            // Header close button
+            _rcClose = new RectangleF(S(LogicalW) - pad - S(26f), S(16f), S(26f), S(26f));
+
+            // Skin segmented control (Tall / Chibi)
+            float segY = S(62f);
+            float segH = S(32f);
+            float halfW = (cardW - S(4f)) / 2f;
+            _rcSkinTall = new RectangleF(pad + S(2f), segY + S(2f), halfW, segH - S(4f));
+            _rcSkinChibi = new RectangleF(pad + S(2f) + halfW, segY + S(2f), halfW, segH - S(4f));
+
+            // Style 4-column card
+            float styleCardY = S(104f);
+            float tilePad = S(8f);
+            float tileGap = S(7f);
+            float tileW = (cardW - tilePad * 2f - tileGap * 3f) / 4f;
+            float tileH = S(82f);
+            for (int i = 0; i < 4; i++)
+            {
+                _rcStyles[i] = new RectangleF(
+                    pad + tilePad + i * (tileW + tileGap),
+                    styleCardY + S(8f),
+                    tileW,
+                    tileH
+                );
+            }
+
+            // Transform card (3 sliders + reset)
+            float transCardY = S(212f);
+            _rcReset = new RectangleF(pad + cardW - S(58f), transCardY + S(8f), S(46f), S(22f));
+            for (int i = 0; i < 3; i++)
+            {
+                float rowY = transCardY + S(36f) + i * S(29f);
+                float trackX = pad + S(74f);
+                float trackW = cardW - S(74f) - S(52f);
+                _rcSliderTracks[i] = new RectangleF(trackX, rowY + S(10f), trackW, S(4f));
+                _rcSliderHit[i] = new RectangleF(trackX - S(10f), rowY - S(2f), trackW + S(20f), S(26f));
+            }
+
+            // Patrol mode segmented control
+            float modeY = S(348f);
+            float modeH = S(30f);
+            float thirdW = (cardW - S(4f)) / 3f;
+            for (int i = 0; i < 3; i++)
+            {
+                _rcModes[i] = new RectangleF(pad + S(2f) + i * thirdW, modeY + S(2f), thirdW, modeH - S(4f));
+            }
+
+            // 5 iOS toggles inside one grouped white card
+            float togCardY = S(388f);
+            float togRowH = S(32f);
+            for (int i = 0; i < 5; i++)
+            {
+                _rcToggleRows[i] = new RectangleF(pad, togCardY + i * togRowH, cardW, togRowH);
+            }
+
+            // Exit card at bottom (clean 10px gap below the 5th toggle row)
+            _rcExit = new RectangleF(pad, togCardY + togRowH * 5f + S(10f), cardW, S(34f));
+        }
+
+        private GraphicsPath CreateRoundRect(RectangleF r, float radius)
+        {
+            GraphicsPath gp = new GraphicsPath();
+            float d = Math.Min(radius * 2f, Math.Min(r.Width, r.Height));
+            if (d <= 0.5f)
+            {
+                gp.AddRectangle(r);
+                return gp;
+            }
+            gp.AddArc(r.Left, r.Top, d, d, 180, 90);
+            gp.AddArc(r.Right - d, r.Top, d, d, 270, 90);
+            gp.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+            gp.AddArc(r.Left, r.Bottom - d, d, d, 90, 90);
+            gp.CloseFigure();
+            return gp;
+        }
+
+        private void FillRoundRect(Graphics g, Brush b, RectangleF r, float radius)
+        {
+            using (GraphicsPath gp = CreateRoundRect(r, radius))
+            {
+                g.FillPath(b, gp);
+            }
+        }
+
+        private void DrawRoundRect(Graphics g, Pen p, RectangleF r, float radius)
+        {
+            using (GraphicsPath gp = CreateRoundRect(r, radius))
+            {
+                g.DrawPath(p, gp);
+            }
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+            g.Clear(BgCanvas);
+
+            float pad = S(14f);
+            float cardW = S(LogicalW) - pad * 2f;
+
+            using (Font fTitle = new Font("Microsoft YaHei UI", 10.5f, FontStyle.Bold))
+            using (Font fSub = new Font("Microsoft YaHei UI", 7.8f, FontStyle.Regular))
+            using (Font fItem = new Font("Microsoft YaHei UI", 8.8f, FontStyle.Regular))
+            using (Font fItemBold = new Font("Microsoft YaHei UI", 8.6f, FontStyle.Bold))
+            using (Font fSmall = new Font("Microsoft YaHei UI", 7.8f, FontStyle.Regular))
+            using (SolidBrush brWhite = new SolidBrush(CardSurface))
+            using (SolidBrush brTrack = new SolidBrush(SegTrack))
+            using (SolidBrush brInk = new SolidBrush(InkPrimary))
+            using (SolidBrush brMuted = new SolidBrush(InkSecondary))
+            using (SolidBrush brBlue = new SolidBrush(IosBlue))
+            using (SolidBrush brBlueWash = new SolidBrush(IosBlueWash))
+            using (SolidBrush brGreen = new SolidBrush(IosGreen))
+            using (SolidBrush brRed = new SolidBrush(IosRed))
+            using (SolidBrush brHover = new SolidBrush(HoverWash))
+            using (Pen penHair = new Pen(Hairline, 1f))
+            using (StringFormat sfCenter = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+            using (StringFormat sfLeft = new StringFormat { Alignment = StringAlignment.Near, LineAlignment = StringAlignment.Center })
+            using (StringFormat sfRight = new StringFormat { Alignment = StringAlignment.Far, LineAlignment = StringAlignment.Center })
+            {
+                // 1. Header: avatar circle + title + subtitle + close X
+                RectangleF avRc = new RectangleF(pad, S(12f), S(38f), S(38f));
+                g.FillEllipse(brWhite, avRc);
+                Bitmap curThumb = _owner.GetStyleThumbnail(_owner.CurrentArtStyle);
+                if (curThumb != null)
+                {
+                    using (GraphicsPath clip = new GraphicsPath())
+                    {
+                        clip.AddEllipse(avRc);
+                        GraphicsState st = g.Save();
+                        g.SetClip(clip);
+                        g.InterpolationMode = _owner.CurrentArtStyle == ArtStyle.Pixel
+                            ? InterpolationMode.NearestNeighbor
+                            : InterpolationMode.HighQualityBicubic;
+                        g.DrawImage(curThumb, avRc);
+                        g.Restore(st);
+                    }
+                }
+                g.DrawString("哈基米桌宠", fTitle, brInk, new RectangleF(pad + S(46f), S(12f), S(180f), S(20f)), sfLeft);
+
+                string styleLabel = StyleNames[(int)_owner.CurrentArtStyle];
+                string skinLabel = _owner.CurrentSkin == PetSkin.Tall ? "少女立绘" : "Q版萌妹";
+                string busyLabel = _owner.CurrentAgyBusy ? " · 工作中" : "";
+                g.DrawString(styleLabel + " · " + skinLabel + busyLabel, fSub, brMuted,
+                    new RectangleF(pad + S(46f), S(32f), S(210f), S(16f)), sfLeft);
+
+                // Close circle button (thin vector X)
+                if (_hoverId == "close") g.FillEllipse(brTrack, _rcClose);
+                else using (SolidBrush cb = new SolidBrush(Color.FromArgb(232, 232, 237))) g.FillEllipse(cb, _rcClose);
+                using (Pen xp = new Pen(InkSecondary, S(1.5f)) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+                {
+                    float cx = _rcClose.X + _rcClose.Width / 2f;
+                    float cy = _rcClose.Y + _rcClose.Height / 2f;
+                    float d = S(4.2f);
+                    g.DrawLine(xp, cx - d, cy - d, cx + d, cy + d);
+                    g.DrawLine(xp, cx + d, cy - d, cx - d, cy + d);
+                }
+
+                // 2. Skin Segmented Control
+                RectangleF skinTrack = new RectangleF(pad, S(62f), cardW, S(32f));
+                FillRoundRect(g, brTrack, skinTrack, S(9f));
+                RectangleF activeSkinRc = _owner.CurrentSkin == PetSkin.Tall ? _rcSkinTall : _rcSkinChibi;
+                FillRoundRect(g, brWhite, activeSkinRc, S(7f));
+                g.DrawString("少女立绘", _owner.CurrentSkin == PetSkin.Tall ? fItemBold : fItem,
+                    _owner.CurrentSkin == PetSkin.Tall ? brInk : brMuted, _rcSkinTall, sfCenter);
+                g.DrawString("Q版萌妹", _owner.CurrentSkin == PetSkin.Chibi ? fItemBold : fItem,
+                    _owner.CurrentSkin == PetSkin.Chibi ? brInk : brMuted, _rcSkinChibi, sfCenter);
+
+                // 3. Art Style Card (4 real thumbnail tiles)
+                RectangleF styleCard = new RectangleF(pad, S(104f), cardW, S(98f));
+                FillRoundRect(g, brWhite, styleCard, S(12f));
+                for (int i = 0; i < 4; i++)
+                {
+                    ArtStyle st = StyleOrder[i];
+                    bool selected = (_owner.CurrentArtStyle == st);
+                    bool hovered = (_hoverId == "style_" + i);
+                    RectangleF tr = _rcStyles[i];
+
+                    if (selected)
+                    {
+                        FillRoundRect(g, brBlueWash, tr, S(10f));
+                        using (Pen bp = new Pen(IosBlue, S(1.6f))) DrawRoundRect(g, bp, tr, S(10f));
+                    }
+                    else if (hovered)
+                    {
+                        FillRoundRect(g, brHover, tr, S(10f));
+                    }
+
+                    Bitmap thumb = _owner.GetStyleThumbnail(st);
+                    if (thumb != null)
+                    {
+                        float imgSz = S(50f);
+                        RectangleF imgRc = new RectangleF(tr.X + (tr.Width - imgSz) / 2f, tr.Y + S(6f), imgSz, imgSz);
+                        g.InterpolationMode = st == ArtStyle.Pixel
+                            ? InterpolationMode.NearestNeighbor
+                            : InterpolationMode.HighQualityBicubic;
+                        g.DrawImage(thumb, imgRc);
+                    }
+
+                    g.DrawString(StyleNames[i], selected ? fItemBold : fSmall, selected ? brBlue : brInk,
+                        new RectangleF(tr.X, tr.Bottom - S(22f), tr.Width, S(18f)), sfCenter);
+                }
+
+                // 4. Size & Position Slider Card
+                RectangleF transCard = new RectangleF(pad, S(212f), cardW, S(126f));
+                FillRoundRect(g, brWhite, transCard, S(12f));
+                g.DrawString("大小与位置", fItemBold, brInk, new RectangleF(pad + S(14f), transCard.Y + S(9f), S(120f), S(20f)), sfLeft);
+                FillRoundRect(g, _hoverId == "reset" ? brTrack : brBlueWash, _rcReset, S(11f));
+                g.DrawString("重置", fSmall, brBlue, _rcReset, sfCenter);
+
+                string[] sLabels = new string[] { "缩放", "左右", "上下" };
+                float[] sNorm = new float[]
+                {
+                    (_owner.CurrentScale - 0.6f) / 1.0f,
+                    (_owner.CurrentOffsetX + 300f) / 600f,
+                    (_owner.CurrentOffsetY + 200f) / 400f
+                };
+                string[] sVals = new string[]
+                {
+                    ((int)Math.Round(_owner.CurrentScale * 100f)).ToString() + "%",
+                    (_owner.CurrentOffsetX > 0 ? "+" : "") + _owner.CurrentOffsetX.ToString(),
+                    (_owner.CurrentOffsetY > 0 ? "+" : "") + _owner.CurrentOffsetY.ToString()
+                };
+
+                for (int i = 0; i < 3; i++)
+                {
+                    float rowY = transCard.Y + S(36f) + i * S(29f);
+                    float t = Math.Max(0f, Math.Min(1f, sNorm[i]));
+                    g.DrawString(sLabels[i], fItem, brInk, new RectangleF(pad + S(14f), rowY, S(54f), S(24f)), sfLeft);
+                    g.DrawString(sVals[i], fSmall, brMuted, new RectangleF(pad + cardW - S(48f), rowY, S(36f), S(24f)), sfRight);
+
+                    RectangleF tk = _rcSliderTracks[i];
+                    FillRoundRect(g, brTrack, tk, S(2f));
+                    float fillW = Math.Max(S(4f), tk.Width * t);
+                    FillRoundRect(g, brBlue, new RectangleF(tk.X, tk.Y, fillW, tk.Height), S(2f));
+
+                    float knobD = S(16f);
+                    float kx = tk.X + tk.Width * t - knobD / 2f;
+                    float ky = tk.Y + tk.Height / 2f - knobD / 2f;
+                    RectangleF kRc = new RectangleF(kx, ky, knobD, knobD);
+                    using (SolidBrush ks = new SolidBrush(Color.FromArgb(28, 0, 0, 0)))
+                    {
+                        g.FillEllipse(ks, kRc.X, kRc.Y + S(1.2f), kRc.Width, kRc.Height);
+                    }
+                    g.FillEllipse(brWhite, kRc);
+                    using (Pen kp = new Pen(Color.FromArgb(210, 210, 218), 1f)) g.DrawEllipse(kp, kRc);
+                }
+
+                // 5. Patrol Mode 3-way Segmented Control
+                RectangleF modeTrack = new RectangleF(pad, S(348f), cardW, S(30f));
+                FillRoundRect(g, brTrack, modeTrack, S(9f));
+                int activeMode = (int)_owner.CurrentPatrolMode;
+                if (activeMode >= 0 && activeMode < 3)
+                {
+                    FillRoundRect(g, brWhite, _rcModes[activeMode], S(7f));
+                }
+                for (int i = 0; i < 3; i++)
+                {
+                    bool act = (i == activeMode);
+                    g.DrawString(ModeNames[i], act ? fItemBold : fSmall, act ? brInk : brMuted, _rcModes[i], sfCenter);
+                }
+
+                // 6. Toggles Grouped Card (5 iOS switches)
+                RectangleF togCard = new RectangleF(pad, S(388f), cardW, S(32f) * 5f);
+                FillRoundRect(g, brWhite, togCard, S(12f));
+                bool[] vals = new bool[]
+                {
+                    _owner.CurrentClickThrough,
+                    _owner.CurrentTypingReact,
+                    _owner.CurrentCareBubble,
+                    _owner.CurrentPaused,
+                    _owner.CurrentAutoStart
+                };
+
+                for (int i = 0; i < 5; i++)
+                {
+                    RectangleF rr = _rcToggleRows[i];
+                    if (_hoverId == "tog_" + i)
+                    {
+                        float topR = (i == 0) ? S(12f) : 0f;
+                        float botR = (i == 4) ? S(12f) : 0f;
+                        if (topR > 0 || botR > 0) FillRoundRect(g, brHover, rr, S(10f));
+                        else g.FillRectangle(brHover, rr);
+                    }
+                    if (i > 0)
+                    {
+                        g.DrawLine(penHair, rr.X + S(14f), rr.Y, rr.Right - S(12f), rr.Y);
+                    }
+
+                    g.DrawString(ToggleNames[i], fItem, brInk, new RectangleF(rr.X + S(14f), rr.Y, rr.Width - S(72f), rr.Height), sfLeft);
+
+                    // Draw iOS capsule switch
+                    float swW = S(36f);
+                    float swH = S(20f);
+                    RectangleF swRc = new RectangleF(rr.Right - S(14f) - swW, rr.Y + (rr.Height - swH) / 2f, swW, swH);
+                    FillRoundRect(g, vals[i] ? brGreen : brTrack, swRc, swH / 2f);
+                    float kd = swH - S(4f);
+                    float kx = vals[i] ? (swRc.Right - kd - S(2f)) : (swRc.Left + S(2f));
+                    g.FillEllipse(brWhite, kx, swRc.Y + S(2f), kd, kd);
+                }
+
+                // 7. Exit Card
+                FillRoundRect(g, _hoverId == "exit" ? brHover : brWhite, _rcExit, S(10f));
+                g.DrawString("退出桌宠", fItemBold, brRed, _rcExit, sfCenter);
+            }
+        }
+
+        private string HitTestId(Point pt)
+        {
+            if (_rcClose.Contains(pt)) return "close";
+            if (_rcSkinTall.Contains(pt)) return "skin_tall";
+            if (_rcSkinChibi.Contains(pt)) return "skin_chibi";
+            for (int i = 0; i < 4; i++) if (_rcStyles[i].Contains(pt)) return "style_" + i;
+            if (_rcReset.Contains(pt)) return "reset";
+            for (int i = 0; i < 3; i++) if (_rcSliderHit[i].Contains(pt)) return "slider_" + i;
+            for (int i = 0; i < 3; i++) if (_rcModes[i].Contains(pt)) return "mode_" + i;
+            for (int i = 0; i < 5; i++) if (_rcToggleRows[i].Contains(pt)) return "tog_" + i;
+            if (_rcExit.Contains(pt)) return "exit";
+            return "";
+        }
+
+        private void ApplySliderAtX(int idx, int mouseX, bool persist)
+        {
+            RectangleF tk = _rcSliderTracks[idx];
+            float t = (mouseX - tk.X) / Math.Max(1f, tk.Width);
+            t = Math.Max(0f, Math.Min(1f, t));
+
+            float scale = _owner.CurrentScale;
+            int ox = _owner.CurrentOffsetX;
+            int oy = _owner.CurrentOffsetY;
+
+            if (idx == 0) scale = (float)Math.Round((0.6f + t * 1.0f) * 20f) / 20f; // 5% clean steps
+            else if (idx == 1) ox = (int)Math.Round((-300f + t * 600f) / 5f) * 5;
+            else if (idx == 2) oy = (int)Math.Round((-200f + t * 400f) / 5f) * 5;
+
+            _owner.ApplyTransformLive(scale, ox, oy, persist);
+            Invalidate();
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            base.OnMouseDown(e);
+            if (e.Button != MouseButtons.Left) return;
+
+            for (int i = 0; i < 3; i++)
+            {
+                if (_rcSliderHit[i].Contains(e.Location))
+                {
+                    _dragSliderIdx = i;
+                    Capture = true;
+                    ApplySliderAtX(i, e.X, false);
+                    return;
+                }
+            }
+
+            string hit = HitTestId(e.Location);
+            if (hit == "close")
+            {
+                Hide();
+                _owner.NotifyPanelHidden();
+            }
+            else if (hit == "skin_tall")
+            {
+                _owner.ApplySkinFromPanel(PetSkin.Tall);
+                Invalidate();
+            }
+            else if (hit == "skin_chibi")
+            {
+                _owner.ApplySkinFromPanel(PetSkin.Chibi);
+                Invalidate();
+            }
+            else if (hit.StartsWith("style_"))
+            {
+                int idx = int.Parse(hit.Substring(6));
+                _owner.ApplyArtStyleFromPanel(StyleOrder[idx]);
+                Invalidate();
+            }
+            else if (hit == "reset")
+            {
+                _owner.ResetTransformFromPanel();
+                Invalidate();
+            }
+            else if (hit.StartsWith("mode_"))
+            {
+                int idx = int.Parse(hit.Substring(5));
+                _owner.ApplyPatrolModeFromPanel((PatrolMode)idx);
+                Invalidate();
+            }
+            else if (hit == "tog_0") { _owner.SetClickThroughFromPanel(!_owner.CurrentClickThrough); Invalidate(); }
+            else if (hit == "tog_1") { _owner.SetTypingReactFromPanel(!_owner.CurrentTypingReact); Invalidate(); }
+            else if (hit == "tog_2") { _owner.SetCareBubbleFromPanel(!_owner.CurrentCareBubble); Invalidate(); }
+            else if (hit == "tog_3") { _owner.SetPausedFromPanel(!_owner.CurrentPaused); Invalidate(); }
+            else if (hit == "tog_4") { _owner.SetAutoStartFromPanel(!_owner.CurrentAutoStart); Invalidate(); }
+            else if (hit == "exit")
+            {
+                _owner.RequestExitFromPanel();
+            }
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            if (_dragSliderIdx >= 0)
+            {
+                ApplySliderAtX(_dragSliderIdx, e.X, false);
+                return;
+            }
+
+            string hit = HitTestId(e.Location);
+            if (hit != _hoverId)
+            {
+                _hoverId = hit;
+                Cursor = string.IsNullOrEmpty(hit) ? Cursors.Default : Cursors.Hand;
+                Invalidate();
+            }
+        }
+
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            base.OnMouseUp(e);
+            if (_dragSliderIdx >= 0)
+            {
+                int idx = _dragSliderIdx;
+                _dragSliderIdx = -1;
+                Capture = false;
+                ApplySliderAtX(idx, e.X, true);
+            }
+        }
+
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            base.OnMouseLeave(e);
+            if (!string.IsNullOrEmpty(_hoverId))
+            {
+                _hoverId = "";
+                Cursor = Cursors.Default;
+                Invalidate();
+            }
         }
     }
 }

@@ -1,8 +1,8 @@
 <div align="center">
   <img src="./docs/logo.png" alt="antigravity-hakimi-suite logo" width="108" height="108" />
   <h1>antigravity-hakimi-suite</h1>
-  <p><b>4 art styles × 2 proportions (64 HD sprites) · Native Windows desktop pet &amp; Starlight dual-mode theme for Antigravity</b></p>
-  <p>32-bit Pixel / Hand-inked Cel / Colored-Pencil Sketch / Original · Hot-switch skins · Physics &amp; organic behaviors · Zero-token hook</p>
+  <p><b>4 art styles × 2 proportions (64 HD sprites) · Native Windows desktop pet &amp; animated Starlight theme for Antigravity</b></p>
+  <p>Apple iOS Light floating control card · Zero-injection animated WebP wallpapers · Live agent status bubbles · Zero deps</p>
 
   <p>
     <a href="https://github.com/bendanxiaogou520/antigravity-hakimi-suite/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/bendanxiaogou520/antigravity-hakimi-suite/ci.yml?style=flat-square&logo=githubactions&logoColor=white&label=CI" alt="CI Status" /></a>
@@ -34,8 +34,9 @@
 | **Two styles anytime** | Locked to one static sprite | Instant hot-switch between **5.5-head Tall Anime** and **2.3-head Chibi** (double-click tray icon) |
 | **Organic motion** | Rigid sticker sliding | Feet-anchored gentle breathing, ease-out braking, turn pauses, soft radial contact shadow & restrained sparkles |
 | **Playful physics** | Zero interaction | Headpats (plus hover-pat & shy sidestep), drag with pendulum tilt & shake-dizzy halo, gravity drop, screen-edge peeking |
-| **Natural presence** | Blind or spammy AI templates | Zero-token `hooks.json` bridge with throttled comic symbols (`?`/`!`/`…`/`♪`), light frosted pills, late-night rhythm & focus sit-along |
-| **Legible workspace** | Heavy center backgrounds hurt code readability | **Hakimi Starlight** Light & Dark watercolor/nebula borders keep center prose & code crystal clear |
+| **Control panel** | Dated gray WinForms context menus | **Apple iOS Light floating card**: Win11 rounded corners, 4 real skin thumbnails, live scale/offset sliders &amp; iOS switches |
+| **Natural presence** | Blind or spammy AI templates | Zero-token `hooks.json` live phase bubbles (reading/editing/running/done ✓), throttled &amp; late-night rhythm |
+| **Legible workspace** | Cluttered CDP injection or unreadable wallpapers | **Hakimi Starlight** official animated WebP wallpapers (Dark cosmos + Light pearl mist), zero injection, clean native composer |
 
 ## How It Works
 
@@ -50,7 +51,7 @@ flowchart LR
 ## Quick Start (One-Command Install)
 
 ### Option A — Prebuilt Release ZIP (Recommended)
-1. Download `antigravity-hakimi-suite-v2.1.0-win-x64.zip` from **[Releases](https://github.com/bendanxiaogou520/antigravity-hakimi-suite/releases/latest)** and extract it.
+1. Download `antigravity-hakimi-suite-v3.0.0-win-x64.zip` from **[Releases](https://github.com/bendanxiaogou520/antigravity-hakimi-suite/releases/latest)** and extract it.
 2. Run PowerShell in the extracted folder:
    ```powershell
    powershell -ExecutionPolicy Bypass -File .\install.ps1
@@ -69,7 +70,7 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1
 <summary><b>Controls, Custom Sprites &amp; Uninstall</b></summary>
 
 - **Double-click tray icon**: Hot-switch between **5.5-head Tall Anime** (`195px`) and **2.3-head Chibi** (`145px`).
-- **Right-click Hakimi directly (or tray icon)**: Switch patrol mode (`SmartDual` / `TaskbarOnly` / `AntigravityOnly`), resize (`±15%`), nudge `X/Y`, toggle click-through focus mode, typing rhythm bounce, break reminders, autostart, or pause.
+- **Click/right-click tray icon or right-click Hakimi**: Opens the **Apple iOS Light floating control card** with 4 real style thumbnails, live scale/X/Y sliders, patrol mode selector, and 5 iOS toggles; click outside or press `Esc` to dismiss. Double-click tray icon to quick-toggle Tall/Chibi.
 - **Drop-in custom sprites**: Place optional transparent PNGs named `drag.png` (lifted) and `pet.png` (headpat) inside `%LOCALAPPDATA%\HakimiPet\assets\tall\` or `assets\chibi\` and restart — detected automatically!
 - **Uninstall cleanly**:
   ```powershell
@@ -103,12 +104,16 @@ antigravity-hakimi-suite/
 
 - **Does typing rhythm bounce log what I type?** Never. The low-level keyboard hook records millisecond timestamps only in a 1-second sliding window to measure cadence — it never reads key codes or characters.
 - **Will it block clicks or get in the way during games?** Transparent pixels are naturally click-through; fullscreen games and videos trigger automatic hiding; you can also toggle **Click-through focus mode** anytime.
-- **What's new in `v2.1.0`?** Full **4-style switchable skin packs** (64 transparent PNGs total, right-click → **画风皮肤 / Art Style**): **32-bit Pixel** (default, crisp `NearestNeighbor` sel-out outlines), **Hand-inked Cel** (Steam VPet vibe), **Colored-Pencil Sketch** (warm journal sticker), and **Original**! Plus all `v2.0.0` de-AI-ified motion, frosted comic pills, throttled natural voice, and organic behaviors.
+- **What's new in `v3.0.0`?**
+  1. **Apple iOS Light floating control card**: Replaces legacy gray `ContextMenuStrip` with a zero-dependency custom-painted iOS HIG floating panel featuring Win11 native rounded corners, 4 real transparent skin thumbnails, smooth scale/offset sliders, patrol mode pills, and 5 iOS toggle switches.
+  2. **Zero-injection animated Starlight Gaze wallpapers**: Official Antigravity theme plugin upgraded with seamless animated `.webp` wallpapers (`<= 4 MiB` each) for both Dark cosmos and Light pearl-mist modes while preserving Antigravity's clean native composer.
+  3. **Live phase-aware status bubbles**: Upgraded `pet_hook.py` emits concise, throttled live status cues (`reading` / `searching` / `editing` / `running` / `done ✓`).
 
 ## Companion Project
 
 - **[antigravity-kit](https://github.com/bendanxiaogou520/antigravity-kit)** — Anti-amnesia memory guard, post-compaction context rehydration hook, audio notifications, UTF-8 title helper, and silent Git backup.
 
-## Contributing & License
+## Credits & License
 
-Issues and PRs are welcome — see [CONTRIBUTING.md](./CONTRIBUTING.md). Licensed under the [MIT License](./LICENSE).
+- Animated *Starlight Gaze* wallpaper source adapted from the MIT-licensed project [hillarybeasley8876-dot/antigravity-hakimi-theme](https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme) into lightweight native animated WebP assets with a custom Light-mode pearl mist readability grade.
+- Issues and PRs are welcome — see [CONTRIBUTING.md](./CONTRIBUTING.md). Licensed under the [MIT License](./LICENSE).
