@@ -1,6 +1,14 @@
 MIT License
 
-Copyright (c) 2026 bendanxiaogou520
+Copyright (c) 2026 bendanxiaogou520 (antigravity-hakimi-suite)
+
+Portions of HakimiPet Pro v4.0's desktop pet physics engine (spring drag,
+release velocity estimation, slingshot launch, wall/ceiling bounce,
+squash-and-stretch, and multi-pet elastic collision), transparent WebM
+pipeline concepts, and Pet Pack conventions are adapted from
+PC2005-cloud/dsh-pet:
+
+Copyright (c) 2026 PC2005-cloud
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

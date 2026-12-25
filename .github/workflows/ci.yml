@@ -18,26 +18,56 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Compile HakimiPet.cs with built-in csc.exe
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Compile Lite HakimiPet.cs and Pro AudioMeterHelper.cs
         shell: pwsh
         run: |
           $csc = "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
-          & $csc /nologo /target:winexe /optimize+ /out:"$env:TEMP\HakimiPet_CI.exe" /r:System.Drawing.dll /r:System.Windows.Forms.dll "pet\HakimiPet.cs"
+          & $csc /nologo /warnaserror+ /target:winexe /optimize+ /out:"$env:TEMP\HakimiPet_CI.exe" /r:System.Drawing.dll /r:System.Windows.Forms.dll "pet\HakimiPet.cs"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Write-Host "Compile OK:" (Get-Item "$env:TEMP\HakimiPet_CI.exe").Length "bytes"
+          & $csc /nologo /warnaserror+ /target:exe /optimize+ /out:"$env:TEMP\AudioMeterHelper_CI.exe" "pet-pro\app\tools\AudioMeterHelper.cs"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Write-Host "Lite Compile OK:" (Get-Item "$env:TEMP\HakimiPet_CI.exe").Length "bytes"
+          Write-Host "AudioMeterHelper Compile OK:" (Get-Item "$env:TEMP\AudioMeterHelper_CI.exe").Length "bytes"
 
-      - name: Validate Python hook syntax, theme JSONs, and sprite assets
+      - name: Validate Pro JS syntax and physics engine stability
         shell: pwsh
         run: |
-          python -m py_compile pet/pet_hook.py
+          foreach ($f in 'physics.js','config.js','preload.js','main.js','pet-renderer.js') {
+            node --check "pet-pro/app/src/$f"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          node --check "pet-pro/app/scripts/launch.js"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node -e "
+            const p = require('./pet-pro/app/src/physics.js');
+            let x = 100, v = 0;
+            for (let i = 0; i < 500; i++) {
+              v = p.springStep(v, x, 1200, 0.05, 2.5);
+              x += v * 0.05;
+              if (!Number.isFinite(x) || Math.abs(x) > 50000) throw new Error('Spring diverged');
+            }
+            const c = p.collidePet({x:100,y:100,vx:900,vy:0,size:380},{x:220,y:100,vx:0,vy:0,size:380});
+            if (!c || c.hvx <= 800) throw new Error('Collision math failed');
+            console.log('Pro JS & physics stability checks passed OK.');
+          "
+
+      - name: Validate Python scripts, theme JSONs, Lite sprites, Pro WebMs/memes, and privacy red-lines
+        shell: pwsh
+        run: |
+          python -m py_compile pet/pet_hook.py pet-pro/pipeline/key_to_webm.py
           @'
           import json
           from pathlib import Path
 
+          # 1. Theme JSONs & wallpapers
           theme_root = Path("theme")
           manifest = json.loads((theme_root / "plugin.json").read_text(encoding="utf-8"))
           assert manifest.get("name") == "hakimi-starlight"
-
           for fn in ("hakimi-starlight-light.json", "hakimi-starlight-dark.json"):
               data = json.loads((theme_root / "themes" / fn).read_text(encoding="utf-8"))
               assert data.get("label") == "Hakimi Starlight"
@@ -45,6 +75,7 @@ jobs:
                   asset = theme_root / cfg["src"]
                   assert asset.is_file() and asset.stat().st_size > 0, f"Missing {asset}"
 
+          # 2. Lite 64 sprites
           tall_req = ["run_1.png", "run_2.png", "run_3.png", "idle_arms.png", "idle_point.png", "idle_sit.png", "drag.png", "pet.png"]
           chibi_req = ["run_1.png", "run_2.png", "run_3.png", "idle_wave.png", "idle_sit.png", "idle_sleep.png", "drag.png", "pet.png"]
           for base in (Path("pet/assets"), Path("pet/assets/pixel"), Path("pet/assets/cel"), Path("pet/assets/sketch")):
@@ -53,5 +84,30 @@ jobs:
               for fn in chibi_req:
                   assert (base / "chibi" / fn).is_file(), f"Missing {base}/chibi/{fn}"
 
-          print("All theme JSONs, hook syntax, and 64 multi-style dual-skin sprite PNGs validated OK.")
+          # 3. Pro 16 transparent WebM clips + 8 Hakimi memes + icons
+          webms = [
+              "idle_breathe", "idle_look_around", "happy_jump", "walk_right", "turn_around",
+              "drag_struggle", "impact_dizzy", "pet_blush", "poke_pout", "work_typing",
+              "work_error", "idle_eat_fish", "idle_music_vibe", "sleep_start", "sleep_loop", "sleep_wake",
+          ]
+          for w in webms:
+              f = Path("pet-pro/app/assets/webm") / f"{w}.webm"
+              assert f.is_file() and f.stat().st_size > 50_000, f"Missing/invalid {f}"
+          memes = ["meme_coding", "meme_done", "meme_error", "meme_fish", "meme_sleepy", "meme_happy", "meme_think", "meme_slacking"]
+          for m in memes:
+              f = Path("pet-pro/app/assets/memes") / f"{m}.png"
+              assert f.is_file() and f.stat().st_size > 5_000, f"Missing/invalid {f}"
+          assert Path("pet-pro/app/assets/icon.png").is_file()
+          assert Path("pet-pro/app/assets/icon.ico").is_file()
+
+          # 4. Privacy red-line check (no hardcoded local paths in code)
+          bad_tokens = ("C:\\antigravity", "a_game-video-studio", "C:\\Users\\bendanxiaogou")
+          for root in (Path("pet"), Path("pet-pro"), Path("theme")):
+              for p in root.rglob("*"):
+                  if p.is_file() and p.suffix.lower() in (".py", ".js", ".cs", ".html", ".json", ".md", ".ps1"):
+                      txt = p.read_text(encoding="utf-8", errors="ignore")
+                      for tok in bad_tokens:
+                          assert tok not in txt, f"Privacy leak '{tok}' in {p}"
+
+          print("All Lite (64 sprites), Pro (16 WebMs + 8 memes), theme, and privacy checks passed OK.")
           '@ | python -

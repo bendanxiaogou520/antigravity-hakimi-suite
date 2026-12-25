@@ -1,0 +1,10 @@
+{
+  "name": "hakimi-pet-pro",
+  "version": "4.0.0",
+  "description": "HakimiPet Pro v4.0 - 2D Flat-Cel Animated Desktop Pet with Bouncy Physics, Slingshot, Multi-Pet Collision, Sleep Mode, Toys, Music Rhythm, and Antigravity Live Work Status.",
+  "main": "src/main.js",
+  "license": "MIT",
+  "scripts": {
+    "start": "node scripts/launch.js"
+  }
+}

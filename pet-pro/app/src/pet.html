@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>HakimiPet Pro</title>
+<style>
+  :root {
+    --ios-bg: rgba(255, 255, 255, 0.94);
+    --ios-text: #1c1c1e;
+    --ios-sub: #636366;
+    --ios-accent: #007aff;
+    --ios-sep: rgba(60, 60, 67, 0.12);
+    --ios-shadow: 0 8px 24px rgba(0, 0, 0, 0.10);
+  }
+  [data-theme="dark"] {
+    --ios-bg: rgba(28, 28, 30, 0.94);
+    --ios-text: #f2f2f7;
+    --ios-sub: #aeaeb2;
+    --ios-accent: #0a84ff;
+    --ios-sep: rgba(255, 255, 255, 0.12);
+    --ios-shadow: 0 10px 28px rgba(0, 0, 0, 0.40);
+  }
+  * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    overflow: hidden; background: transparent;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  }
+  #root {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+  }
+
+  /* Apple iOS clean floating bubble above head */
+  #bubble {
+    position: absolute;
+    left: 50%;
+    transform: translateX(-50%) translateY(6px);
+    opacity: 0;
+    pointer-events: none;
+    max-width: 248px;
+    background: var(--ios-bg);
+    color: var(--ios-text);
+    border-radius: 16px;
+    padding: 8px 13px;
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 1.4;
+    text-align: center;
+    box-shadow: var(--ios-shadow);
+    transition: opacity 0.22s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+    z-index: 30;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+  }
+  #bubble.show {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+  #bubble::after {
+    content: "";
+    position: absolute;
+    bottom: -6px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 12px;
+    height: 12px;
+    background: var(--ios-bg);
+    clip-path: polygon(0 0, 100% 0, 50% 100%);
+  }
+  #bubble-meme {
+    display: none;
+    width: 96px;
+    height: 96px;
+    border-radius: 12px;
+    object-fit: cover;
+  }
+  #bubble-meme.has-img { display: block; }
+  #bubble-text { word-break: break-word; }
+
+  /* Double-buffered transparent VP9 video stage */
+  #stage {
+    position: absolute;
+    overflow: visible;
+    pointer-events: none;
+  }
+  .pet-video {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    pointer-events: none;
+    opacity: 0;
+    will-change: transform, opacity;
+  }
+  .pet-video.active { opacity: 1; }
+
+  /* Hit area covering character body */
+  #hitbox {
+    position: absolute;
+    cursor: grab;
+    pointer-events: auto;
+    z-index: 15;
+  }
+  #hitbox.dragging { cursor: grabbing; }
+
+  /* Slingshot elastic aim SVG */
+  #sling-svg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    z-index: 25;
+  }
+
+  /* Floating particles (music notes, hearts) */
+  #fx-layer {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 26;
+    overflow: visible;
+  }
+  .fx-item {
+    position: absolute;
+    font-weight: 700;
+    will-change: transform, opacity;
+    animation: floatUp 1.35s ease-out forwards;
+  }
+  @keyframes floatUp {
+    0% { opacity: 0; transform: translate(-50%, 0) scale(0.7); }
+    18% { opacity: 1; transform: translate(-50%, -14px) scale(1.05); }
+    100% { opacity: 0; transform: translate(calc(-50% + var(--dx, 10px)), -54px) scale(0.95); }
+  }
+
+  /* Minimal Apple iOS Context Menu */
+  #ctx-menu {
+    position: absolute;
+    display: none;
+    min-width: 164px;
+    background: var(--ios-bg);
+    color: var(--ios-text);
+    border-radius: 14px;
+    padding: 6px;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.16);
+    z-index: 50;
+    pointer-events: auto;
+    backdrop-filter: blur(18px);
+  }
+  #ctx-menu.open { display: block; }
+  .ctx-item {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    width: 100%;
+    border: none;
+    background: transparent;
+    color: var(--ios-text);
+    font-size: 13px;
+    font-weight: 500;
+    padding: 7px 10px;
+    border-radius: 9px;
+    cursor: pointer;
+    text-align: left;
+  }
+  .ctx-item:hover { background: rgba(0, 122, 255, 0.12); color: var(--ios-accent); }
+  .ctx-sep { height: 1px; background: var(--ios-sep); margin: 4px 8px; }
+  .ctx-item svg { width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
+</style>
+</head>
+<body>
+<div id="root">
+  <div id="bubble">
+    <img id="bubble-meme" alt="" />
+    <div id="bubble-text"></div>
+  </div>
+  <div id="stage">
+    <video id="vid-a" class="pet-video active" muted playsinline preload="auto"></video>
+    <video id="vid-b" class="pet-video" muted playsinline preload="auto"></video>
+    <div id="hitbox"></div>
+  </div>
+  <svg id="sling-svg"></svg>
+  <div id="fx-layer"></div>
+  <div id="ctx-menu">
+    <button class="ctx-item" data-act="sleep">
+      <svg viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+      <span id="ctx-sleep-label">哄她睡觉 (Z)</span>
+    </button>
+    <button class="ctx-item" data-act="wand">
+      <svg viewBox="0 0 24 24"><path d="M15 4V2M15 16v-2M8 9h2M20 9h2M17.8 11.8 19 13M17.8 6.2 19 5M3 21l9-9M12.2 6.2 11 5"/></svg>
+      <span>逗猫棒 (W)</span>
+    </button>
+    <button class="ctx-item" data-act="fish">
+      <svg viewBox="0 0 24 24"><path d="M6.5 12c.94-3.46 4.94-6 8.5-6 3.56 0 6.06 2.54 7 6-.94 3.47-3.44 6-7 6s-7.56-2.53-8.5-6Z"/><path d="M18 12v.5"/><path d="M16 17.93a9.77 9.77 0 0 1 0-11.86"/><path d="M7 10.67C7 8 5.58 5.97 2.73 5.5c-1 1.5-1 5 .23 6.5-1.24 1.5-1.24 5-.23 6.5C5.58 18.03 7 16 7 13.33"/></svg>
+      <span>喂小鱼干 (F)</span>
+    </button>
+    <button class="ctx-item" data-act="meme">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/></svg>
+      <span>来张表情包 (M)</span>
+    </button>
+    <div class="ctx-sep"></div>
+    <button class="ctx-item" data-act="add">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="16"/><line x1="8" y1="12" x2="16" y2="12"/></svg>
+      <span>多开一只互撞</span>
+    </button>
+    <button class="ctx-item" data-act="settings">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      <span>控制卡片与设置</span>
+    </button>
+  </div>
+</div>
+<script src="./pet-renderer.js"></script>
+</body>
+</html>

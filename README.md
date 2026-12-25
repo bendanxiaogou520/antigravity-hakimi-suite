@@ -1,8 +1,8 @@
 <div align="center">
   <img src="./docs/logo.png" alt="antigravity-hakimi-suite logo" width="108" height="108" />
   <h1>antigravity-hakimi-suite</h1>
-  <p><b>哈基米（Gemini 娘）原生 Windows 互动桌宠 &amp; Hakimi Starlight 动态星空主题套件 · 4 套画风 × 双形态（共 64 张高清帧）</b></p>
-  <p>苹果 iOS 浅色悬浮控制卡片 · 100% 原创零卡顿静态手绘壁纸 · 逗猫棒/投喂/听歌律动 · 亲密度养成 · 零依赖秒启</p>
+  <p><b>哈基米（Gemini 娘）双版本桌面陪伴套件（Pro 动画物理版 + Lite 78 KB 极轻版）&amp; Hakimi Starlight 星海主题</b></p>
+  <p>16 套 2D 扁平赛璐璐透明视频动画 · 全屏重力弹跳/双击弹弓/多开互撞 · 8 张专属表情包 · Apple iOS 极简卡片 · 100% 本地离线零 Token</p>
 
   <p>
     <a href="https://github.com/bendanxiaogou520/antigravity-hakimi-suite/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/bendanxiaogou520/antigravity-hakimi-suite/ci.yml?style=flat-square&logo=githubactions&logoColor=white&label=CI" alt="CI Status" /></a>
@@ -10,86 +10,78 @@
     <a href="https://github.com/bendanxiaogou520/antigravity-hakimi-suite/stargazers"><img src="https://img.shields.io/github/stars/bendanxiaogou520/antigravity-hakimi-suite?style=flat-square&logo=github" alt="GitHub Stars" /></a>
     <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-007AFF?style=flat-square" alt="MIT License" /></a>
     <img src="https://img.shields.io/badge/Platform-Windows%2010%2F11-0078D4?style=flat-square&logo=windows&logoColor=white" alt="Windows" />
-    <img src="https://img.shields.io/badge/Dependencies-Zero-34C759?style=flat-square" alt="Zero Dependencies" />
+    <img src="https://img.shields.io/badge/Runtime-Offline%20Zero%20Token-34C759?style=flat-square" alt="Offline Zero Token" />
   </p>
 
   <p>简体中文 | <a href="./README.en.md">English</a></p>
 </div>
 
 <p align="center">
-  <img src="./docs/preview.png" alt="Hakimi Starlight 主题与双形态桌宠预览" width="100%" />
+  <img src="./docs/preview.png" alt="Hakimi Starlight 主题与哈基米桌宠预览" width="100%" />
 </p>
 
 ---
 
-<p align="center">
-  <img src="./docs/styles_compare.png" alt="四套画风同屏对比：原版 / 32-bit 真像素 / 手绘赛璐璐 / 彩铅手账" width="100%" />
-</p>
+## v4.0 双版本并存：Pro 动画物理版 vs Lite 超轻静态版
 
-## 为什么做 `antigravity-hakimi-suite`？
-
-| 体验对比 | 普通 `/theme` 背景静态贴图 | 装上 `antigravity-hakimi-suite` |
+| 特性对比 | **Pro 动画物理完整版（v4.0 新增）** | **Lite 极轻静态版（经典保留）** |
 | :--- | :--- | :--- |
-| **显示层级** | 压在聊天文字背后，窗口拉高会变形挡字 | 原生置顶透明浮层（编译成品仅 `~45 KB`），透明空白处 100% 鼠标穿透 |
-| **双形态切换** | 只能看固定一种画风 | **5.5 头身少女立绘** &amp; **2.3 头身 Q 版萌妹** 双击托盘图标零重启秒切 |
-| **灵动物理** | 纸片匀速滑行无生气 | 脚底锚定柔和呼吸、起步加速与刹车缓动、转向停顿、柔边中性灰接触影与克制淡星光 |
-| **互动细节** | 没有任何互动 | 摸头/悬停轻晃摸头（连摸害羞微躲）、拖拽钟摆（猛晃晕圈）、松手重力掉落、贴边探头 |
-| **控制面板** | 老旧系统右键灰白菜单，调参层层嵌套 | **苹果 iOS 浅色悬浮控制卡片**：Win11 原生圆角、`#F2F2F7` 分组白卡、4 套画风真缩略图、实时滑块与 iOS 拨动开关 |
-| **克制陪伴** | 刷屏 AI 傲娇套话 | 零 Token `hooks.json` 实时阶段气泡（看文件/改代码/跑命令/搞定 ✓）+ 防刷屏节流 + 深夜作息 |
-| **阅读护眼** | 花哨 CDP 注入挡字或改坏输入框 | **Hakimi Starlight** 100% 原创 1080p 清新日系手绘静态 WebP（~155 KB），120Hz 零卡顿不挡字 |
+| **表现形态** | **16 套 2D 扁平赛璐璐透明 `.webm` 动画**（无油腻塑料 AI 味、零绿边） | **4 套画风 × 双形态共 64 张高清透明 PNG**（原版/真像素/赛璐璐/彩铅） |
+| **物理与手感** | **全屏四壁+顶边重力弹跳、双击拉弹弓、多开弹性互撞、撞墙眩晕、落地 Q 弹压扁** | 脚底锚定呼吸、拖拽抛掷与任务栏/输入框双跑道自动切换 |
+| **专属玩法** | **三段式零跳帧哄睡（入睡 → 熟睡循环 → 揉眼醒来 + 梦话）** + **8 张专属表情包气泡** | 10 级亲密度养成 + 贴边探头 + 纯内存轻音效 |
+| **经典互动** | 逗猫棒、喂小鱼干、Windows 听歌节拍律动（5 KB 原生峰值采集、零录音） | 逗猫星光棒、喂小鱼干、抛星光球、Windows 听歌节拍律动 |
+| **控制界面** | **Apple iOS 浅色极简控制卡片**（支持手动切换浅/深色、实时调重力与弹性） | 原生自绘 Apple iOS 浅色悬浮控制卡片 |
+| **工作状态联动** | 升级版 `pet_hook.py`（直接报出正在读/改的具体文件名与命令名，零 Token） | 同步兼容升级版 `pet_hook.py` |
+| **扩展能力** | 兼容 `dsh-pet` 规范的 `pet/` 外部角色包 + 附赠 **DIY 透明动画脚本链** | 热插拔自定义 PNG 动作帧 |
+| **资源占用** | 独立绿色包免装即跑（约 150～250 MB 内存，硬件加速播放透明视频） | 极致轻量单文件 **~78 KB** 原生 `.exe`，几乎零内存占用 |
 
-## 工作流程
+## 架构总览
 
 ```mermaid
 flowchart LR
-  A["Antigravity 在前台"] --> B["踩在输入框上沿巡逻<br/>(少女版 / Q版)"]
-  C["切到桌面 / 浏览器"] --> D["重力落到任务栏溜达<br/>(全屏游戏视频自动隐藏)"]
-  E["PreToolUse / Stop 钩子"] --> F["pet_hook.py (零 Token)<br/>state.json (防刷屏节流)"] --> G["浅色毛玻璃小漫画气泡"]
-  H["点击 / 拖拽 / 打字"] --> I["摸头爱心 · 重力落地<br/>贴边探头 · 节奏小蹦"]
+  A["Antigravity PreToolUse / Stop"] --> B["pet_hook.py (零 Token 解析文件名/命令)"]
+  B --> C["Lite 版: state.json"]
+  B --> D["Pro 版: 127.0.0.1:17340/work-status"]
+  E["AudioMeterHelper.exe (5 KB 零录音)"] --> F["听歌节拍摇摆 + 飘音符"]
+  G["MIT 物理引擎 (弹簧/抛掷/弹弓/互撞)"] --> H["多开透明置顶窗口 (16 套 VP9-Alpha)"]
+  I["DIY 绿幕动画管线 key_to_webm.py"] --> J["外部 pet/ 角色包扩展"]
 ```
 
-## 一键安装（Windows 10 / 11）
+## 快速开始（Windows 10 / 11）
 
-### 方式一：下载成品包直装（推荐）
-1. 前往 **[Releases](https://github.com/bendanxiaogou520/antigravity-hakimi-suite/releases/latest)** 下载 `antigravity-hakimi-suite-v3.1.0-win-x64.zip` 并解压。
-2. 在解压目录运行：
+### 方式一：下载 Pro 动画物理版（独立绿色包，推荐）
+1. 前往 **[Releases](https://github.com/bendanxiaogou520/antigravity-hakimi-suite/releases/latest)** 下载 `HakimiPetPro-v4.0.0-win-x64.zip`。
+2. 解压到任意目录，双击 **`HakimiPetPro.exe`** 即可使用（无需安装 Node.js 或任何运行库，100% 离线零 Token）。
+3. **快捷玩法**：
+   - 左键拖拽往屏边甩出 → 四壁+顶边弹性反弹、重砸触发眼冒金星眩晕；
+   - **快速双击第二下按住往反方向拉** → 拉出弹弓瞄准线「咻」地弹飞；
+   - 鼠标悬停在桌宠身上：`Z` 哄睡/叫醒、`W` 逗猫棒（右键/`Esc` 收起）、`F` 投喂小鱼干、`M` 刷表情包；
+   - 单击托盘头像或右键桌宠 → 打开 **Apple iOS 控制卡片**（可多开同屏互撞、调节重力/弹性、打开 `pet/` 角色包目录）。
+
+### 方式二：安装 Lite 78 KB 极轻版 + `Hakimi Starlight` 静态星海主题
+1. 下载 `antigravity-hakimi-suite-lite-v4.0.0-win-x64.zip` 解压（或 `git clone` 本仓库）。
+2. 在目录内运行一键安装脚本：
    ```powershell
    powershell -ExecutionPolicy Bypass -File .\install.ps1
    ```
-3. 打开 Antigravity → **Settings → Appearance → Preset**，选择 **`Hakimi Starlight`** 即可生效！
+3. 在 Antigravity 打开 **Settings → Appearance → Preset**，选择 **`Hakimi Starlight`** 即可启用 100% 原创 1080p 清新日系手绘静态壁纸（浅/深双模式，120Hz 零卡顿）。
 
-### 方式二：从源码克隆安装
-```powershell
-git clone https://github.com/bendanxiaogou520/antigravity-hakimi-suite.git
-cd antigravity-hakimi-suite
-powershell -ExecutionPolicy Bypass -File .\install.ps1
+## 仓库目录结构
+
+```text
+antigravity-hakimi-suite/
+├── pet-pro/                       # Pro v4.0 动画物理完整版
+│   ├── app/                       # 独立桌面源码、16 套透明 WebM、8 张表情包、5 KB 听歌采集器
+│   ├── pipeline/key_to_webm.py    # HSV 绿幕自动抠像 + 去绿边转透明 VP9 WebM 脚本
+│   ├── assets_src/                # 2D 扁平赛璐璐定妆基准图与睡姿基准图
+│   └── DIY-PROMPTS.md             # 从零制作专属透明动画与外部角色包配方
+├── pet/                           # Lite 极轻版（78 KB 原生 C# + 64 张四画风双形态精灵 + 升级版 pet_hook.py）
+├── theme/                         # Hakimi Starlight 原创 1080p 双模式静态星海主题插件
+├── docs/                          # Logo 与视觉预览图
+└── .github/workflows/ci.yml       # Windows 自动编译、JS 物理压测、全量素材与隐私红线 CI
 ```
-*(无需安装 Visual Studio，若无预编译 `.exe`，安装脚本会自动调用 Windows 自带 `.NET Framework 4.x csc.exe` 编译。)*
-
-<details>
-<summary><b>交互说明、自定义动作图与一键卸载</b></summary>
-
-- **双击托盘小图标**：在 **5.5 头身少女立绘版**（`195px`）与 **2.3 头身 Q 版萌妹版**（`145px`）之间秒切。
-- **单击/右键托盘图标或右键哈基米本体**：就近弹出 **Apple iOS 浅色悬浮控制卡片**——一键切换形态与 4 套画风真缩略图、丝滑拖动缩放/左右/上下滑块、切活动范围与 5 项 iOS 开关，点外部或按 `Esc` 自动收起；双击托盘图标依然秒切少女/Q 版。
-- **热插拔专属动作帧**：把透明 PNG 命名为 `drag.png`（被拎起）和 `pet.png`（摸头害羞）放进 `%LOCALAPPDATA%\HakimiPet\assets\tall\` 或 `assets\chibi\`，重启即自动识别启用！
-- **彻底卸载**：
-  ```powershell
-  powershell -ExecutionPolicy Bypass -File .\uninstall.ps1
-  ```
-  自动停止桌宠、清除开机自启项、仅移除 `hooks.json` 中的 `hakimi-pet-bridge`（完整保留其他钩子）并清理桌面快捷方式。
-
-</details>
-
-## 常见问题
-
-- **打字节奏互动会记录键盘内容吗？** 绝对不会。低级键盘钩子仅记录毫秒时间戳用于计算 1 秒内的敲击频率，绝不读取或保存任何按键内容。
-- **玩全屏游戏或看视频时会挡画面吗？** 不会，检测到全屏窗口自动隐藏；平时也可以在右键菜单开启「专注穿透模式（防误触）」。
-- **`v3.0.0` 更新了什么？**
-  1. **彻底重构控制面板**：废除老式 Windows 灰白右键菜单，自绘零依赖 **Apple iOS 浅色悬浮控制卡片**（Win11 原生圆角、4 套画风真实透明缩略图点选、缩放/左右/上下 3 条实时滑块、3 档活动范围分段条、5 枚 iOS 拨动开关）。
-  2. **原生动态星海壁纸（零注入）**：`Hakimi Starlight` 主题升级为官方原生支持的循环动态 WebP（深色星海原貌 + 浅色柔光雾面护眼配色，均严格控制在 4 MB 以内），保留干净原生输入框不花哨。
-  3. **实时活体工作气泡**：升级 `pet_hook.py` 分阶段感知阅读、搜索、改码、执行与完工状态，短词克制同步不刷屏。
 
 ## 致谢与许可证
 
-- 「星海回眸」动态背景原素材源自开源 MIT 项目 [hillarybeasley8876-dot/antigravity-hakimi-theme](https://github.com/hillarybeasley8876-dot/antigravity-hakimi-theme)，经轻量化转码与浅色柔光护眼调色适配为 Antigravity 官方原生主题包，特此致谢。
+- **Pro v4.0 物理引擎与透明动画架构致谢**：拖拽跟手弹簧、甩抛初速估算、弹弓发射、四壁反弹、落地 Q 弹挤压、多宠弹性碰撞算法以及透明 WebM 管线与 Pet Pack 规范均借鉴改编自优秀开源项目 **[PC2005-cloud/dsh-pet](https://github.com/PC2005-cloud/dsh-pet)**（MIT 协议），特此致谢。
 - 欢迎提 Issue 或 PR，参见 [CONTRIBUTING.md](./CONTRIBUTING.md)。本项目基于 [MIT License](./LICENSE) 开源。
