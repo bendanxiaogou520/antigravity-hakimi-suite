@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<title>HakimiPet Toy HUD</title>
+<style>
+  :root {
+    --hud-bg: rgba(255, 255, 255, 0.88);
+    --hud-text: #1c1c1e;
+    --hud-sub: #636366;
+    --hud-accent: #007aff;
+    --hud-btn: rgba(118, 118, 128, 0.12);
+    --hud-btn-hover: rgba(0, 122, 255, 0.14);
+    --hud-sep: rgba(60, 60, 67, 0.14);
+    --hud-danger-bg: rgba(255, 59, 48, 0.12);
+    --hud-danger: #ff3b30;
+    --hud-shadow: 0 6px 20px rgba(0, 0, 0, 0.12);
+  }
+  [data-theme="dark"] {
+    --hud-bg: rgba(36, 36, 38, 0.88);
+    --hud-text: #f2f2f7;
+    --hud-sub: #aeaeb2;
+    --hud-accent: #0a84ff;
+    --hud-btn: rgba(255, 255, 255, 0.10);
+    --hud-btn-hover: rgba(10, 132, 255, 0.22);
+    --hud-sep: rgba(255, 255, 255, 0.14);
+    --hud-danger-bg: rgba(255, 69, 58, 0.18);
+    --hud-danger: #ff453a;
+    --hud-shadow: 0 8px 24px rgba(0, 0, 0, 0.42);
+  }
+  * {
+    box-sizing: border-box;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: transparent;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .capsule {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 40px;
+    padding: 0 8px 0 11px;
+    border-radius: 999px;
+    background: var(--hud-bg);
+    color: var(--hud-text);
+    box-shadow: var(--hud-shadow);
+    backdrop-filter: blur(22px) saturate(180%);
+    -webkit-backdrop-filter: blur(22px) saturate(180%);
+  }
+  .status-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--hud-accent);
+    flex-shrink: 0;
+  }
+  .status-label {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--hud-sub);
+    min-width: 44px;
+    white-space: nowrap;
+  }
+  .tool-btn {
+    position: relative;
+    height: 28px;
+    min-width: 30px;
+    padding: 0 7px;
+    border: none;
+    border-radius: 999px;
+    background: var(--hud-btn);
+    color: var(--hud-text);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    cursor: pointer;
+    font-size: 11px;
+    font-weight: 600;
+    transition: background 0.14s ease, color 0.14s ease, transform 0.1s ease;
+  }
+  .tool-btn:hover {
+    background: var(--hud-btn-hover);
+    color: var(--hud-accent);
+  }
+  .tool-btn:active {
+    transform: scale(0.95);
+  }
+  .tool-btn.active {
+    background: var(--hud-accent);
+    color: #ffffff;
+  }
+  .tool-btn svg {
+    width: 14px;
+    height: 14px;
+    stroke: currentColor;
+    fill: none;
+    stroke-width: 1.9;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    flex-shrink: 0;
+  }
+  .count {
+    font-variant-numeric: tabular-nums;
+    font-size: 11px;
+    line-height: 1;
+  }
+  .sep {
+    width: 1px;
+    height: 18px;
+    background: var(--hud-sep);
+    margin: 0 2px;
+    flex-shrink: 0;
+  }
+  .clear-btn {
+    height: 28px;
+    padding: 0 11px;
+    border: none;
+    border-radius: 999px;
+    background: var(--hud-danger-bg);
+    color: var(--hud-danger);
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    cursor: pointer;
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+    transition: background 0.14s ease, transform 0.1s ease;
+  }
+  .clear-btn:hover {
+    background: var(--hud-danger);
+    color: #ffffff;
+  }
+  .clear-btn:active {
+    transform: scale(0.96);
+  }
+  .clear-btn svg {
+    width: 13px;
+    height: 13px;
+    stroke: currentColor;
+    fill: none;
+    stroke-width: 2.1;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+</style>
+</head>
+<body>
+<div class="capsule">
+  <span class="status-dot"></span>
+  <span class="status-label" id="hud-label">逗猫棒</span>
+
+  <button class="tool-btn" id="btn-wand" title="切换逗猫棒">
+    <svg viewBox="0 0 24 24"><path d="M15 4V2M15 16v-2M8 9h2M20 9h2M17.8 11.8 19 13M17.8 6.2 19 5M3 21l9-9"/></svg>
+  </button>
+  <button class="tool-btn" id="btn-fish" title="手拿/抛喂小鱼干（左键甩出，右键收起）">
+    <svg viewBox="0 0 24 24"><path d="M6.5 12c.94-3.46 4.94-6 8.5-6 3.56 0 6.06 2.54 7 6-.94 3.47-3.44 6-7 6s-7.56-2.53-8.5-6Z"/><path d="M7 10.67C7 8 5.58 5.97 2.73 5.5c-1 1.5-1 5 .23 6.5-1.24 1.5-1.24 5-.23 6.5C5.58 18.03 7 16 7 13.33"/></svg>
+    <span class="count" id="fish-count" style="display:none;"></span>
+  </button>
+  <button class="tool-btn" id="btn-ball" title="再丢一颗弹跳球">
+    <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M5.6 5.6c3.2 2.2 3.2 10.6 0 12.8"/><path d="M18.4 5.6c-3.2 2.2-3.2 10.6 0 12.8"/></svg>
+    <span class="count" id="ball-count" style="display:none;"></span>
+  </button>
+
+  <span class="sep"></span>
+
+  <button class="clear-btn" id="btn-clear" title="收起全部玩具 (Esc)">
+    <svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+    <span>收起 Esc</span>
+  </button>
+</div>
+<script>
+(async function () {
+  'use strict';
+
+  const labelEl = document.getElementById('hud-label');
+  const btnWand = document.getElementById('btn-wand');
+  const btnFish = document.getElementById('btn-fish');
+  const btnBall = document.getElementById('btn-ball');
+  const fishCountEl = document.getElementById('fish-count');
+  const ballCountEl = document.getElementById('ball-count');
+  const btnClear = document.getElementById('btn-clear');
+
+  function render(st) {
+    if (!st) return;
+    document.documentElement.setAttribute('data-theme', st.theme === 'dark' ? 'dark' : 'light');
+
+    btnWand.classList.toggle('active', Boolean(st.wandActive));
+    btnFish.classList.toggle('active', Boolean(st.fishHoldActive));
+    btnBall.classList.toggle('active', Number(st.ballCount || 0) > 0 && !st.wandActive && !st.fishHoldActive);
+
+    const fc = Number(st.fishCount || 0);
+    fishCountEl.textContent = String(fc);
+    fishCountEl.style.display = fc > 0 ? 'inline' : 'none';
+
+    const bc = Number(st.ballCount || 0);
+    ballCountEl.textContent = String(bc);
+    ballCountEl.style.display = bc > 0 ? 'inline' : 'none';
+
+    if (st.fishHoldActive) {
+      labelEl.textContent = '小鱼干';
+    } else if (st.wandActive) {
+      labelEl.textContent = '逗猫棒';
+    } else if (bc > 0) {
+      labelEl.textContent = '弹跳球';
+    } else if (fc > 0) {
+      labelEl.textContent = '喂食中';
+    } else {
+      labelEl.textContent = '玩具';
+    }
+  }
+
+  btnWand.onclick = () => window.hakimiAPI.triggerToy('wand');
+  btnFish.onclick = () => window.hakimiAPI.triggerToy('fish');
+  btnBall.onclick = () => window.hakimiAPI.triggerToy('ball');
+  btnClear.onclick = () => window.hakimiAPI.triggerToy('clear');
+
+  window.hakimiAPI.onHudState(render);
+  try {
+    const initial = await window.hakimiAPI.getHudState();
+    render(initial);
+  } catch (_) {}
+})();
+</script>
+</body>
+</html>

@@ -1,123 +1,18 @@
-/* HakimiPet Pro v4.0 — Renderer (Double-Buffered VP9-Alpha + dsh-pet MIT Physics + Toys + Music + Sleep) */
+/* HakimiPet Pro v4.1 — Renderer (Double-Buffered VP9-Alpha + Unified dsh-pet MIT Physics + Soft Sound + Toys 2.0 + Dual Protagonists) */
 (async function () {
   'use strict';
 
-  // Inline browser-safe copy of MIT physics constants & helpers (matches src/physics.js)
-  const SPRING_K = 200, SPRING_C = 30, TRAIL_KEEP_MS = 200, RELEASE_WINDOW_MS = 150;
-  const RELEASE_STALE_MS = 150, MIN_SPAN_MS = 20, SEG_MIN_DT_MS = 8, DEAD_ZONE_SPEED = 420;
-  const MAX_THROW_SPEED = 3600, PEAK_WEIGHT = 0.5, ACCEL_REF = 8000, ACCEL_GAIN_MAX = 0.6;
-  const REST_NORMAL = 40, REST_TANGENT = 15, REST_NORMAL_EPS = 1, MAX_STEP_DT = 0.05;
-  const SQ_SQUASH = 0.55, SQ_DURATION_MS = 220, SQ_SOFT_SPEED = 300, SQ_HARD_SPEED = 1500, SQ_MAX_SQUASH = 0.55;
-  const TILT_RECOVER_HZ = 18, THROW_SPEED_ANCHOR = 1200, SLINGSHOT_REF_RATIO = 0.6;
-  const SUBSTEP_PX = 8, SUBSTEP_MAX = 64;
-  const HIT_BOX = { x0: 210, y0: 55, x1: 430, y1: 315 };
-  const NORMALS = { left: { nx: 1, ny: 0 }, right: { nx: -1, ny: 0 }, ceiling: { nx: 0, ny: 1 }, floor: { nx: 0, ny: -1 } };
+  // Unified physics & sound modules loaded by pet.html (<script src="./physics.js"> & <script src="./sound.js">)
+  const Phys = window.HakimiPhysics || {};
+  const Snd = window.HakimiSound || null;
 
-  const softClamp = (s) => (s <= 0 ? 0 : MAX_THROW_SPEED * (1 - Math.exp(-s / MAX_THROW_SPEED)));
-  const springAdvance = (x, v, target, dt, power = 1) => {
-    const safeDt = Math.min(Math.max(dt, 0), MAX_STEP_DT);
-    const steps = Math.max(1, Math.ceil(safeDt / 0.005));
-    const subDt = safeDt / steps;
-    let cx = x, cv = v;
-    for (let i = 0; i < steps; i++) {
-      const acc = ((target - cx) * SPRING_K - cv * SPRING_C) * power;
-      cv = Math.max(-8000, Math.min(8000, cv + acc * subDt));
-      cx += cv * subDt;
-    }
-    return { x: cx, v: cv };
-  };
-  const landingSquash = (spd) => {
-    const t = Math.min(Math.max((Math.abs(spd) - SQ_SOFT_SPEED) / (SQ_HARD_SPEED - SQ_SOFT_SPEED), 0), 1);
-    return Math.min(0.8, 1 - t * (1 - SQ_MAX_SQUASH));
-  };
-  const squashScale = (u, sq = SQ_SQUASH) => {
-    if (u < 0.45) { const p = u / 0.45; return 1 - (1 - sq) * p * p; }
-    const p = (u - 0.45) / 0.55, c1 = 1.70158, c3 = c1 + 1;
-    const f = 1 + c3 * Math.pow(p - 1, 3) + c1 * Math.pow(p - 1, 2);
-    return Math.min(1.12, sq + (1 - sq) * Math.max(f, 0));
-  };
-  const resolveContact = (spd, edge, phys, dt) => {
-    const { nx, ny } = NORMALS[edge], tx = -ny, ty = nx;
-    const vn = spd.vx * nx + spd.vy * ny, vt = spd.vx * tx + spd.vy * ty;
-    const ns = Math.abs(vn) < REST_NORMAL ? 0 : Math.abs(vn) * phys.restitution;
-    const ts = vt * Math.max(0, 1 - phys.groundFriction * dt);
-    return { vx: ns * nx + ts * tx, vy: ns * ny + ts * ty };
-  };
-  const isResting = (edges, spd) => edges.length > 0 && edges.every((e) => {
-    const { nx, ny } = NORMALS[e];
-    return Math.abs(spd.vx * nx + spd.vy * ny) < REST_NORMAL_EPS && Math.abs(spd.vx * -ny + spd.vy * nx) < REST_TANGENT;
-  });
-  const throwStep = (s, dtRaw, b, phys) => {
-    const dt = Math.min(Math.max(dtRaw, 0), MAX_STEP_DT);
-    let { x, y, vx, vy } = s;
-    vy += phys.gravity * dt;
-    x += vx * dt;
-    y += vy * dt;
-    let bounced = false, hit = null;
-    const contacts = [];
-    const rec = (edge, speed) => { contacts.push(edge); if (!hit || speed > hit.speed) hit = { edge, speed }; };
-    if (x < b.minX) { rec('left', Math.abs(vx)); x = b.minX; ({ vx, vy } = resolveContact({ vx, vy }, 'left', phys, dt)); bounced = true; }
-    else if (x > b.maxX) { rec('right', Math.abs(vx)); x = b.maxX; ({ vx, vy } = resolveContact({ vx, vy }, 'right', phys, dt)); bounced = true; }
-    if (y < b.minY) {
-      if (phys.ceilingBounce) { rec('ceiling', Math.abs(vy)); y = b.minY; ({ vx, vy } = resolveContact({ vx, vy }, 'ceiling', phys, dt)); bounced = true; }
-    } else if (y >= b.maxY) { rec('floor', Math.abs(vy)); y = b.maxY; ({ vx, vy } = resolveContact({ vx, vy }, 'floor', phys, dt)); bounced = true; }
-    return { x, y, vx, vy, bounced, atRest: isResting(contacts, { vx, vy }), hit, contacts };
-  };
-  const throwFrame = (s, dtRaw, b, phys) => {
-    const cdt = Math.min(Math.max(dtRaw, 0), MAX_STEP_DT);
-    const travel = Math.hypot(s.vx, s.vy) * cdt;
-    const sub = travel > SUBSTEP_PX ? Math.min(SUBSTEP_MAX, Math.ceil(travel / SUBSTEP_PX)) : 1;
-    if (sub === 1) return throwStep(s, dtRaw, b, phys);
-    const sdt = cdt / sub;
-    let res = throwStep(s, sdt, b, phys), bounced = res.bounced, hit = res.hit;
-    const contacts = [...res.contacts];
-    for (let i = 1; i < sub && !res.atRest; i++) {
-      res = throwStep(res, sdt, b, phys);
-      if (res.bounced) bounced = true;
-      if (res.hit && (!hit || res.hit.speed > hit.speed)) hit = res.hit;
-      for (const e of res.contacts) if (!contacts.includes(e)) contacts.push(e);
-    }
-    return { ...res, bounced, hit, contacts };
-  };
-  const estimateRelease = (trail, now, phys) => {
-    if (!trail.length) return null;
-    if (now - trail[trail.length - 1].t > RELEASE_STALE_MS) return null;
-    const win = trail.filter((s) => now - s.t <= RELEASE_WINDOW_MS);
-    if (win.length < 2) return null;
-    const span = win[win.length - 1].t - win[0].t;
-    if (span < MIN_SPAN_MS) return null;
-    const bvx = ((win[win.length - 1].x - win[0].x) / span) * 1000;
-    const bvy = ((win[win.length - 1].y - win[0].y) / span) * 1000;
-    const bspd = Math.hypot(bvx, bvy);
-    if (bspd < 1e-6) return null;
-    const segs = [];
-    let px = win[0].x, py = win[0].y, pt = win[0].t;
-    for (let i = 1; i < win.length; i++) {
-      const dt = win[i].t - pt;
-      if (dt >= SEG_MIN_DT_MS) { segs.push({ spd: (Math.hypot(win[i].x - px, win[i].y - py) / dt) * 1000, t: win[i].t }); px = win[i].x; py = win[i].y; pt = win[i].t; }
-    }
-    const peak = segs.length ? Math.max(...segs.map((v) => v.spd)) : bspd;
-    let accel = 0;
-    if (segs.length >= 2) accel = (segs[segs.length - 1].spd - segs[0].spd) / Math.max((segs[segs.length - 1].t - segs[0].t) / 1000, MIN_SPAN_MS / 1000);
-    const rawSpd = ((1 - PEAK_WEIGHT) * bspd + PEAK_WEIGHT * peak) * (1 + Math.min(Math.max(accel, 0) / ACCEL_REF, 1) * ACCEL_GAIN_MAX);
-    const spd = softClamp(rawSpd) * phys.throwPower;
-    if (spd < DEAD_ZONE_SPEED) return null;
-    return { vx: (bvx / bspd) * spd, vy: (bvy / bspd) * spd };
-  };
-  const flightTiltDeg = (vx, vy) => {
-    if (vx === 0 && vy === 0) return 0;
-    let d = (Math.atan2(vy, vx) * 180) / Math.PI + 90;
-    while (d > 180) d -= 360;
-    while (d <= -180) d += 360;
-    return d;
-  };
-  const easeTilt = (cur, target, dt) => {
-    const next = cur + (target - cur) * (1 - Math.exp(-TILT_RECOVER_HZ * Math.max(0, dt)));
-    return Math.abs(next - target) < 0.05 ? target : next;
-  };
+  const SQ_SQUASH = Phys.SQ_SQUASH ?? 0.55;
+  const SQ_DURATION_MS = Phys.SQ_DURATION_MS ?? 220;
+  const SLINGSHOT_REF_RATIO = Phys.SLINGSHOT_REF_RATIO ?? 0.6;
+  const IMPACT_ANIM_MIN_SPEED = Phys.IMPACT_ANIM_MIN_SPEED ?? 1150;
+  const DEFAULT_HIT_BOX = Phys.HIT_BOX || { x0: 210, y0: 55, x1: 430, y1: 315 };
 
   // DOM refs
-  const rootEl = document.getElementById('root');
   const stageEl = document.getElementById('stage');
   const hitboxEl = document.getElementById('hitbox');
   const bubbleEl = document.getElementById('bubble');
@@ -127,26 +22,40 @@
   const fxLayer = document.getElementById('fx-layer');
   const ctxMenu = document.getElementById('ctx-menu');
   const ctxSleepLabel = document.getElementById('ctx-sleep-label');
+  const ctxSwitchLabel = document.getElementById('ctx-switch-label');
   const vidA = document.getElementById('vid-a');
   const vidB = document.getElementById('vid-b');
+
+  // Guard against any unexpected broken image in meme bubble
+  bubbleMemeEl.onerror = () => {
+    bubbleMemeEl.classList.remove('has-img');
+    bubbleMemeEl.removeAttribute('src');
+  };
 
   const init = await window.hakimiAPI.getInitData();
   let config = init.config;
   let petCfg = init.petCfg;
   let pack = init.pack;
+  let petPacks = init.petPacks || {};
   let workArea = init.workArea;
   let dims = init.dims;
   const C = init.constants;
 
+  // Sync soft sound toggle
+  Snd?.setEnabled(config.soundEnabled !== false);
+
   // Stage coordinates (screen space of stage top-left)
   let stageX = window.screenX + dims.padSide;
   let stageY = window.screenY + dims.padTop;
-  let vx = 0, vy = 0;
-  let facing = 'left'; // 'left' | 'right' (walk_right is naturally facing right, idle front)
+  let vx = 0;
+  let vy = 0;
+  let facing = pack?.defaultFacing || 'right'; // 'left' | 'right'
   let tiltDeg = 0;
-  let squashStart = 0, squashDepth = SQ_SQUASH;
+  let squashStart = 0;
+  let squashDepth = SQ_SQUASH;
   let mode = petCfg.sleeping ? 'sleep_loop' : 'idle';
   // modes: 'idle' | 'walk' | 'drag' | 'slingshot' | 'flying' | 'impact' | 'sleep_start' | 'sleep_loop' | 'sleep_end' | 'music' | 'work' | 'special'
+
   let activeVid = vidA;
   let standbyVid = vidB;
   let currentAnimName = '';
@@ -156,22 +65,193 @@
   let bubbleTimer = null;
   let dreamTimer = null;
   let walkTargetX = null;
-  let dragOffsetX = 0, dragOffsetY = 0;
+  let dragOffsetX = 0;
+  let dragOffsetY = 0;
   let dragTrail = [];
-  let pointerDownTime = 0, pointerDownScreenX = 0, pointerDownScreenY = 0;
+  let pointerDownTime = 0;
+  let pointerDownScreenX = 0;
+  let pointerDownScreenY = 0;
   let lastClickTime = 0;
-  let slingOriginX = 0, slingOriginY = 0, slingCurX = 0, slingCurY = 0;
-  let audioPeakSmooth = 0, musicActiveSince = 0, lastNoteTime = 0;
-  let toyState = { wandActive: false, wandX: 0, wandY: 0, fishes: [] };
-  let eatenFishIds = new Set();
+  let slingOriginX = 0;
+  let slingOriginY = 0;
+  let slingCurX = 0;
+  let slingCurY = 0;
+  let audioPeakSmooth = 0;
+  let musicActiveSince = 0;
+  let lastNoteTime = 0;
+
+  // Flight impact tracking (never interrupts bounces; evaluated only at rest)
+  let maxFlightImpactSpeed = 0;
   let lastImpactAnimTime = 0;
   let lastReportTs = 0;
 
-  const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
-  const fileUrl = (dir, name, ext) => 'file:///' + (dir.replace(/\\/g, '/')) + '/' + encodeURIComponent(name + ext);
+  // Toys 2.0 state
+  let toyState = {
+    wandActive: false,
+    wandX: 0,
+    wandY: 0,
+    wandTipX: 0,
+    wandTipY: 0,
+    fishHoldActive: false,
+    heldFishX: 0,
+    heldFishY: 0,
+    fishes: [],
+    balls: [],
+  };
+  let wasWandActive = false;
+  let wasAnyToyActive = false;
+  let isChasingToy = false;
+  let chasingFishId = null;
+  let wasChasingHeldFish = false;
+  const claimedFishIds = new Set();
+  const fishEatReqCooldown = new Map();
+  const ballBatCooldown = new Map();
+  let lastHeldFishEatReq = 0;
+  let lastWandBatTs = 0;
+  let pounceState = 'none'; // 'none' | 'crouch' | 'leap'
+  let pounceUntil = 0;
+  let lastPounceTs = 0;
+  let pounceTargetX = 0;
+  let pounceTargetY = 0;
+  let toyRecoilUntil = 0;
+  let toyRecoilVx = 0;
+  let toyRecoilVy = 0;
+  let activeMoveClip = '';
+  let lastTeammatePos = null; // { x, y, ts }
+
+  const pick = (arr) => (Array.isArray(arr) && arr.length ? arr[Math.floor(Math.random() * arr.length)] : '');
+  const fileUrl = (dir, name, ext) => {
+    const norm = String(dir || '').replace(/\\/g, '/').replace(/^\/+/, '');
+    const encodedDir = norm
+      .split('/')
+      .map((seg, idx) => (idx === 0 && /^[a-zA-Z]:$/.test(seg) ? seg : encodeURIComponent(seg)))
+      .join('/');
+    return 'file:///' + encodedDir + '/' + encodeURIComponent(name + ext);
+  };
+
+  function getHitBox() {
+    const hb = pack && pack.hitBox;
+    if (hb && Number.isFinite(hb.x0) && Number.isFinite(hb.y0) && Number.isFinite(hb.x1) && Number.isFinite(hb.y1)) {
+      return hb;
+    }
+    return DEFAULT_HIT_BOX;
+  }
+
+  function getPetCenter() {
+    const hb = getHitBox();
+    return {
+      cx: stageX + (((hb.x0 + hb.x1) * 0.5) / 640) * dims.stageW,
+      cy: stageY + (((hb.y0 + hb.y1) * 0.5) / 360) * dims.stageH,
+    };
+  }
+
+  function setCenterPosition(cx, cy, b) {
+    const hb = getHitBox();
+    const offX = (((hb.x0 + hb.x1) * 0.5) / 640) * dims.stageW;
+    const offY = (((hb.y0 + hb.y1) * 0.5) / 360) * dims.stageH;
+    stageX = Math.max(b.minX, Math.min(b.maxX, cx - offX));
+    stageY = Math.max(b.minY, Math.min(b.maxY, cy - offY));
+  }
+
+  // Pack-agnostic animation pickers (works for Hakimi, DSH, and any external pack)
+  function getIdleAnim() {
+    const a = pack?.animations || {};
+    return pick(a.idle) || pick(a.specialIdle) || pick(a.clicks);
+  }
+
+  function getDragAnim() {
+    const a = pack?.animations || {};
+    return pick(a.drag) || getIdleAnim();
+  }
+
+  function getMoveAnim(urgent = false) {
+    const moves = pack?.animations?.moves || [];
+    if (!moves.length) return getIdleAnim();
+    if (urgent) {
+      const fastPool = moves.filter((m) => /急躁|小跑|奔跑|walk|run/i.test(m));
+      if (fastPool.length) return pick(fastPool);
+    }
+    return pick(moves);
+  }
+
+  function ensureRunningClip(urgent = false) {
+    const moves = pack?.animations?.moves || [];
+    if (!moves.length) return;
+    if (!moves.includes(currentAnimName) || !currentAnimLoop) {
+      if (!activeMoveClip || !moves.includes(activeMoveClip)) {
+        activeMoveClip = getMoveAnim(urgent);
+      }
+      playClip(activeMoveClip, { loop: true });
+    }
+  }
+
+  function getEatFishAnim() {
+    const a = pack?.animations || {};
+    return pick(a.eatFish) || pick(a.clicks) || getIdleAnim();
+  }
+
+  function getHappyJumpAnim() {
+    const clicks = pack?.animations?.clicks || [];
+    if (clicks.includes('happy_jump')) return 'happy_jump';
+    if (clicks.includes('点击回应-开心跃动')) return '点击回应-开心跃动';
+    if (clicks.includes('点击回应-元气挥手')) return '点击回应-元气挥手';
+    return pick(clicks) || getIdleAnim();
+  }
+
+  function getBlushAnim() {
+    const clicks = pack?.animations?.clicks || [];
+    if (clicks.includes('pet_blush')) return 'pet_blush';
+    if (clicks.includes('点击回应-害羞惊讶')) return '点击回应-害羞惊讶';
+    if (clicks.includes('点击回应-挠痒咯咯笑')) return '点击回应-挠痒咯咯笑';
+    return pick(clicks) || getIdleAnim();
+  }
+
+  function getPoutAnim() {
+    const clicks = pack?.animations?.clicks || [];
+    if (clicks.includes('poke_pout')) return 'poke_pout';
+    if (clicks.includes('点击回应-傲娇生气')) return '点击回应-傲娇生气';
+    return pick(clicks) || getIdleAnim();
+  }
+
+  function resolveMemeKey(keyOrSemantic) {
+    if (!keyOrSemantic) return null;
+    const memes = Array.isArray(pack?.memes) ? pack.memes : null;
+    const sem = pack?.semanticMemes || {};
+    // Direct hit in pack.memes
+    if (memes && memes.includes(keyOrSemantic)) return keyOrSemantic;
+    // Semantic key like 'fish', 'happy', 'done', 'error', 'coding'
+    if (sem[keyOrSemantic] && (!memes || memes.includes(sem[keyOrSemantic]))) {
+      return sem[keyOrSemantic];
+    }
+    // Legacy hakimi key like 'meme_fish' -> semantic 'fish'
+    if (typeof keyOrSemantic === 'string' && keyOrSemantic.startsWith('meme_')) {
+      const stripped = keyOrSemantic.slice(5);
+      if (sem[stripped] && (!memes || memes.includes(sem[stripped]))) {
+        return sem[stripped];
+      }
+    }
+    // If pack has no explicit memes list, allow key directly
+    if (!memes || !memes.length) return keyOrSemantic;
+    return null;
+  }
 
   function applyTheme() {
     document.documentElement.setAttribute('data-theme', config.theme === 'dark' ? 'dark' : 'light');
+  }
+
+  function updateContextMenuLabels() {
+    if (ctxSleepLabel) {
+      ctxSleepLabel.textContent = mode.startsWith('sleep') ? '叫醒她 (Z)' : '哄她睡觉 (Z)';
+    }
+    if (ctxSwitchLabel) {
+      if (petCfg.packId === 'hakimi' && petPacks.dsh) {
+        ctxSwitchLabel.textContent = '切换成大肥鱼';
+      } else if (petCfg.packId === 'dsh' && petPacks.hakimi) {
+        ctxSwitchLabel.textContent = '切换成哈基米';
+      } else {
+        ctxSwitchLabel.textContent = '切换主角';
+      }
+    }
   }
 
   function layoutStage() {
@@ -180,38 +260,59 @@
     stageEl.style.width = dims.stageW + 'px';
     stageEl.style.height = dims.stageH + 'px';
 
-    const hbX = (HIT_BOX.x0 / 640) * dims.stageW;
-    const hbY = (HIT_BOX.y0 / 360) * dims.stageH;
-    const hbW = ((HIT_BOX.x1 - HIT_BOX.x0) / 640) * dims.stageW;
-    const hbH = ((HIT_BOX.y1 - HIT_BOX.y0) / 360) * dims.stageH;
+    const hb = getHitBox();
+    const hbX = (hb.x0 / 640) * dims.stageW;
+    const hbY = (hb.y0 / 360) * dims.stageH;
+    const hbW = ((hb.x1 - hb.x0) / 640) * dims.stageW;
+    const hbH = ((hb.y1 - hb.y0) / 360) * dims.stageH;
     hitboxEl.style.left = hbX + 'px';
     hitboxEl.style.top = hbY + 'px';
     hitboxEl.style.width = hbW + 'px';
     hitboxEl.style.height = hbH + 'px';
 
-    bubbleEl.style.bottom = (Math.round(dims.stageH * 0.84) + 28) + 'px';
-    ctxSleepLabel.textContent = (mode.startsWith('sleep') ? '叫醒她 (Z)' : '哄她睡觉 (Z)');
+    bubbleEl.style.left = Math.round(dims.padSide + dims.stageW * 0.5) + 'px';
+    bubbleEl.style.top = Math.round(dims.padTop + (hb.y0 / 360) * dims.stageH - 12) + 'px';
+    updateContextMenuLabels();
+  }
+
+  function shouldMirrorX() {
+    const defaultFacing = pack?.defaultFacing || 'right';
+    const isMovingAnim = (pack?.animations?.moves || []).includes(currentAnimName);
+    if (defaultFacing === 'left') {
+      // DSH native art faces left; mirror cleanly whenever facing right (except while sleeping)
+      return !mode.startsWith('sleep') && facing === 'right';
+    }
+    // Hakimi native art faces right on walk/chase, front-facing on idle
+    if (isMovingAnim || mode === 'walk' || isChasingToy) {
+      return facing !== defaultFacing;
+    }
+    return false;
   }
 
   function applyVideoTransform(scaleY) {
-    const parts = [];
-    if (Math.abs(tiltDeg) > 0.1) parts.push(`rotate(${tiltDeg.toFixed(1)}deg)`);
-    // walk_right naturally runs right; mirror when moving left
-    if (facing === 'left' && currentAnimName === 'walk_right') parts.push('scaleX(-1)');
-    else if (facing === 'right' && currentAnimName !== 'walk_right' && mode === 'idle') {
-      // keep front-facing clean
+    const mirrorX = shouldMirrorX();
+    let tf = '';
+    if (typeof Phys.petTransform === 'function') {
+      tf = Phys.petTransform({ tiltDeg, mirrorX, scaleY });
+    } else {
+      const parts = [];
+      if (Math.abs(tiltDeg) > 0.05) parts.push(`rotate(${tiltDeg.toFixed(1)}deg)`);
+      if (mirrorX) parts.push('scaleX(-1)');
+      if (scaleY !== undefined && Math.abs(scaleY - 1) > 0.002) {
+        parts.push(`translateY(${((1 - scaleY) * 50).toFixed(2)}%)`);
+        parts.push(`scaleY(${scaleY.toFixed(3)})`);
+      }
+      tf = parts.join(' ');
     }
-    if (scaleY !== undefined && Math.abs(scaleY - 1) > 0.002) {
-      parts.push(`translateY(${((1 - scaleY) * 50).toFixed(2)}%)`);
-      parts.push(`scaleY(${scaleY.toFixed(3)})`);
-    }
-    const tf = parts.join(' ');
     vidA.style.transform = tf;
     vidB.style.transform = tf;
   }
 
+  let playSeq = 0;
+
   function playClip(animName, { loop = false, onEnd = null } = {}) {
     if (!animName) return;
+    const seq = ++playSeq;
     currentAnimName = animName;
     currentAnimLoop = loop;
     const url = fileUrl(pack.webmDir, animName, '.webm');
@@ -220,17 +321,22 @@
     standbyVid.src = url;
     standbyVid.currentTime = 0;
 
+    let swapped = false;
     const swapIn = () => {
+      if (swapped || seq !== playSeq) return;
+      swapped = true;
       standbyVid.classList.add('active');
       activeVid.classList.remove('active');
-      try { activeVid.pause(); } catch (_) {}
+      try {
+        activeVid.pause();
+      } catch (_) {}
       const prev = activeVid;
       activeVid = standbyVid;
       standbyVid = prev;
       if (!loop && onEnd) {
         activeVid.onended = () => {
           activeVid.onended = null;
-          onEnd();
+          if (seq === playSeq) onEnd();
         };
       }
     };
@@ -244,9 +350,13 @@
   }
 
   function showBubble(text, durationMs = 4200, memeKey = null) {
-    if (bubbleTimer) { clearTimeout(bubbleTimer); bubbleTimer = null; }
-    if (memeKey && config.memeBubblesEnabled) {
-      bubbleMemeEl.src = fileUrl(pack.memesDir, memeKey, '.png');
+    if (bubbleTimer) {
+      clearTimeout(bubbleTimer);
+      bubbleTimer = null;
+    }
+    const resolvedMeme = memeKey && config.memeBubblesEnabled ? resolveMemeKey(memeKey) : null;
+    if (resolvedMeme && pack?.memesDir) {
+      bubbleMemeEl.src = fileUrl(pack.memesDir, resolvedMeme, '.png');
       bubbleMemeEl.classList.add('has-img');
     } else {
       bubbleMemeEl.classList.remove('has-img');
@@ -265,11 +375,11 @@
     const el = document.createElement('div');
     el.className = 'fx-item';
     el.textContent = glyph;
-    el.style.left = (dims.padSide + dims.stageW * (0.38 + Math.random() * 0.24)) + 'px';
-    el.style.top = (dims.padTop + dims.stageH * 0.22) + 'px';
-    el.style.fontSize = (15 + Math.random() * 6) + 'px';
+    el.style.left = dims.padSide + dims.stageW * (0.36 + Math.random() * 0.28) + 'px';
+    el.style.top = dims.padTop + dims.stageH * (0.18 + Math.random() * 0.14) + 'px';
+    el.style.fontSize = 15 + Math.random() * 6 + 'px';
     el.style.color = color;
-    el.style.setProperty('--dx', `${Math.round((Math.random() - 0.5) * 42)}px`);
+    el.style.setProperty('--dx', `${Math.round((Math.random() - 0.5) * 48)}px`);
     fxLayer.appendChild(el);
     setTimeout(() => el.remove(), 1400);
   }
@@ -279,11 +389,18 @@
       showBubble(pick(C.SLEEP_REFUSE_LINES), 2600);
       return;
     }
-    const keys = Object.keys(C.DEFAULT_MEME_CAPTIONS);
+    const keys =
+      Array.isArray(pack?.memes) && pack.memes.length
+        ? pack.memes
+        : Object.keys(pack?.memeCaptions || C.DEFAULT_MEME_CAPTIONS || {});
+    if (!keys.length) return;
     const key = pick(keys);
-    const line = pick(C.DEFAULT_MEME_CAPTIONS[key]);
+    const captionsMap = pack?.memeCaptions || C.DEFAULT_MEME_CAPTIONS || {};
+    const lines = captionsMap[key];
+    const line = Array.isArray(lines) && lines.length ? pick(lines) : key;
     showBubble(line, 4800, key);
     startSquash(0.76);
+    Snd?.playPetHappy();
   }
 
   function startSquash(depth = SQ_SQUASH) {
@@ -297,6 +414,9 @@
 
   function getBounds() {
     const sideAllow = getSideAllow();
+    if (typeof Phys.throwBoundsIn === 'function') {
+      return Phys.throwBoundsIn(workArea, dims.stageW, sideAllow);
+    }
     return {
       minX: workArea.x - sideAllow,
       minY: workArea.y,
@@ -309,17 +429,47 @@
     if (!Number.isFinite(stageX) || !Number.isFinite(stageY)) {
       stageX = workArea.x + workArea.width - dims.stageW - 28;
       stageY = workArea.y + workArea.height - dims.stageH - 20;
-      vx = 0; vy = 0;
+      vx = 0;
+      vy = 0;
     }
     window.hakimiAPI.moveWindow(stageX - dims.padSide, stageY - dims.padTop);
   }
 
+  function hasAnyActiveToy() {
+    return Boolean(
+      toyState.wandActive ||
+        toyState.fishHoldActive ||
+        (toyState.fishes && toyState.fishes.some((f) => !claimedFishIds.has(f.id))) ||
+        (toyState.balls && toyState.balls.length > 0)
+    );
+  }
+
+  function enterFlying(newVx, newVy, resetPeak = true) {
+    vx = Number.isFinite(newVx) ? newVx : 0;
+    vy = Number.isFinite(newVy) ? newVy : 0;
+    if (resetPeak) maxFlightImpactSpeed = 0;
+    walkTargetX = null;
+    isChasingToy = false;
+    pounceState = 'none';
+    mode = 'flying';
+  }
+
+  function settleOrDropToFloor() {
+    const b = getBounds();
+    if (stageY < b.maxY - 12 && !hasAnyActiveToy() && config.physics.gravity > 0) {
+      enterFlying(vx * 0.25, 0, true);
+      playClip(getDragAnim(), { loop: true });
+      return;
+    }
+    mode = 'idle';
+    scheduleNextIdleAction();
+  }
+
   function scheduleNextIdleAction() {
     if (mode !== 'idle') return;
-    const anims = pack.animations;
+    const anims = pack?.animations || {};
     const r = Math.random();
-    if (!petCfg.fixedEnabled && r < 0.22 && anims.moves.length) {
-      // Autonomous walk across the desktop
+    if (!petCfg.fixedEnabled && !hasAnyActiveToy() && r < 0.22 && anims.moves?.length) {
       const b = getBounds();
       const dist = 100 + Math.random() * 240;
       const dir = Math.random() < 0.5 ? -1 : 1;
@@ -329,35 +479,54 @@
       walkTargetX = Math.max(b.minX + 10, Math.min(b.maxX - 10, target));
       facing = walkTargetX >= stageX ? 'right' : 'left';
       mode = 'walk';
-      playClip(pick(anims.moves), {
+      playClip(getMoveAnim(false), {
         loop: false,
         onEnd: () => {
           walkTargetX = null;
-          if (mode === 'walk') { mode = 'idle'; scheduleNextIdleAction(); }
+          if (mode === 'walk') {
+            mode = 'idle';
+            scheduleNextIdleAction();
+          }
         },
       });
       return;
     }
-    if (r < 0.44 && anims.specialIdle.length) {
+    if (r < 0.46 && anims.specialIdle?.length) {
       const clip = pick(anims.specialIdle);
-      playClip(clip, { loop: false, onEnd: () => { if (mode === 'idle') scheduleNextIdleAction(); } });
-      if (clip === 'idle_eat_fish' && config.careBubblesEnabled && Math.random() < 0.5) {
-        showBubble('偷偷啃一口小鱼干 ♪', 3000);
+      playClip(clip, {
+        loop: false,
+        onEnd: () => {
+          if (mode === 'idle') scheduleNextIdleAction();
+        },
+      });
+      if ((anims.eatFish || []).includes(clip) && config.careBubblesEnabled && Math.random() < 0.5) {
+        showBubble('偷偷啃一口好吃的 ♪', 3000);
       }
       return;
     }
-    playClip(pick(anims.idle), { loop: false, onEnd: () => { if (mode === 'idle') scheduleNextIdleAction(); } });
+    playClip(getIdleAnim(), {
+      loop: false,
+      onEnd: () => {
+        if (mode === 'idle') scheduleNextIdleAction();
+      },
+    });
   }
 
   function setSleep(shouldSleep) {
-    const sl = pack.animations.sleep;
+    const sl = pack?.animations?.sleep;
     if (!sl) return;
-    if (dreamTimer) { clearInterval(dreamTimer); dreamTimer = null; }
+    if (dreamTimer) {
+      clearInterval(dreamTimer);
+      dreamTimer = null;
+    }
     if (shouldSleep) {
       mode = 'sleep_start';
       walkTargetX = null;
-      vx = 0; vy = 0;
-      ctxSleepLabel.textContent = '叫醒她 (Z)';
+      isChasingToy = false;
+      pounceState = 'none';
+      vx = 0;
+      vy = 0;
+      updateContextMenuLabels();
       showBubble(pick(C.SLEEP_START_LINES), 3500);
       playClip(sl.start, {
         loop: false,
@@ -372,42 +541,59 @@
       });
     } else {
       mode = 'sleep_end';
-      ctxSleepLabel.textContent = '哄她睡觉 (Z)';
+      updateContextMenuLabels();
       showBubble(pick(C.SLEEP_END_LINES), 3500);
       playClip(sl.end, {
         loop: false,
         onEnd: () => {
-          mode = 'idle';
-          scheduleNextIdleAction();
+          settleOrDropToFloor();
         },
       });
     }
   }
 
-  function triggerImpactAnim() {
+  // Only invoked AFTER flight comes to complete rest (never interrupts bouncing!)
+  function triggerPostLandingImpact() {
     const now = performance.now();
-    if (!config.physics.impactAnimEnabled || mode.startsWith('sleep')) return;
-    if (now - lastImpactAnimTime < 2800) return;
-    if (!pack.animations.impacts.length) return;
+    if (!config.physics.impactAnimEnabled || mode.startsWith('sleep')) {
+      mode = 'idle';
+      scheduleNextIdleAction();
+      return;
+    }
+    const impacts = pack?.animations?.impacts || [];
+    if (!impacts.length || now - lastImpactAnimTime < 2600) {
+      mode = 'idle';
+      scheduleNextIdleAction();
+      return;
+    }
     lastImpactAnimTime = now;
     mode = 'impact';
-    showBubble(pick(['哎哟晕乎乎的…', '撞到脑袋啦！', '天旋地转喵…']), 2800);
-    playClip(pick(pack.animations.impacts), {
+    showBubble(pick(['哎哟晕乎乎的…', '弹完一圈好晕呀！', '天旋地转转转转…']), 2800);
+    playClip(pick(impacts), {
       loop: false,
       onEnd: () => {
-        if (mode === 'impact') { mode = 'idle'; scheduleNextIdleAction(); }
+        if (mode === 'impact') {
+          mode = 'idle';
+          scheduleNextIdleAction();
+        }
       },
     });
   }
 
   function renderSlingshotLine() {
-    if (mode !== 'slingshot') { slingSvg.innerHTML = ''; return; }
+    if (mode !== 'slingshot') {
+      slingSvg.innerHTML = '';
+      return;
+    }
     const cx = dims.padSide + dims.stageW / 2;
     const cy = dims.padTop + dims.stageH * 0.55;
     const dx = slingCurX - slingOriginX;
     const dy = slingCurY - slingOriginY;
     const dist = Math.hypot(dx, dy);
-    const power = Math.min(3.5, dist / (dims.stageW * SLINGSHOT_REF_RATIO));
+    const power =
+      typeof Phys.slingshotPower === 'function'
+        ? Math.min(3.5, Phys.slingshotPower(dist, dims.stageW))
+        : Math.min(3.5, dist / (dims.stageW * SLINGSHOT_REF_RATIO));
     const tx = cx - dx * 0.55;
     const ty = cy - dy * 0.55;
     const col = power > 1.8 ? '#FF3B30' : '#007AFF';
@@ -420,15 +606,30 @@
 
   // Mouse click-through management (forward when off hitbox & menu closed)
   function updateMousePassthrough() {
-    if (config.clickThrough) { window.hakimiAPI.setIgnoreMouse(true); return; }
+    if (config.clickThrough) {
+      window.hakimiAPI.setIgnoreMouse(true);
+      return;
+    }
     const interactive = hovered || menuOpen || mode === 'drag' || mode === 'slingshot';
     window.hakimiAPI.setIgnoreMouse(!interactive);
   }
 
-  hitboxEl.addEventListener('mouseenter', () => { hovered = true; updateMousePassthrough(); });
-  hitboxEl.addEventListener('mouseleave', () => { hovered = false; updateMousePassthrough(); });
-  ctxMenu.addEventListener('mouseenter', () => { hovered = true; updateMousePassthrough(); });
-  ctxMenu.addEventListener('mouseleave', () => { hovered = false; updateMousePassthrough(); });
+  hitboxEl.addEventListener('mouseenter', () => {
+    hovered = true;
+    updateMousePassthrough();
+  });
+  hitboxEl.addEventListener('mouseleave', () => {
+    hovered = false;
+    updateMousePassthrough();
+  });
+  ctxMenu.addEventListener('mouseenter', () => {
+    hovered = true;
+    updateMousePassthrough();
+  });
+  ctxMenu.addEventListener('mouseleave', () => {
+    hovered = false;
+    updateMousePassthrough();
+  });
 
   function closeMenu() {
     menuOpen = false;
@@ -438,12 +639,16 @@
 
   hitboxEl.addEventListener('contextmenu', (e) => {
     e.preventDefault();
+    Snd?.unlock();
     menuOpen = true;
-    const mx = Math.min(dims.winW - 176, Math.max(8, e.clientX));
-    const my = Math.min(dims.winH - 220, Math.max(8, e.clientY));
+    updateContextMenuLabels();
+    ctxMenu.classList.add('open');
+    const menuW = ctxMenu.offsetWidth || 184;
+    const menuH = ctxMenu.offsetHeight || 280;
+    const mx = Math.min(Math.max(8, dims.winW - menuW - 8), Math.max(8, e.clientX));
+    const my = Math.min(Math.max(8, dims.winH - menuH - 8), Math.max(8, e.clientY));
     ctxMenu.style.left = mx + 'px';
     ctxMenu.style.top = my + 'px';
-    ctxMenu.classList.add('open');
     updateMousePassthrough();
   });
 
@@ -451,33 +656,56 @@
     if (menuOpen && !ctxMenu.contains(e.target)) closeMenu();
   });
 
+  function pickNextPackId() {
+    const keys = Object.keys(petPacks);
+    if (petCfg.packId === 'hakimi' && petPacks.dsh) return 'dsh';
+    if (petCfg.packId === 'dsh' && petPacks.hakimi) return 'hakimi';
+    if (keys.length >= 2) {
+      const idx = keys.indexOf(petCfg.packId);
+      return keys[(idx + 1) % keys.length];
+    }
+    return petCfg.packId === 'hakimi' ? 'dsh' : 'hakimi';
+  }
+
   ctxMenu.addEventListener('click', (e) => {
     const btn = e.target.closest('.ctx-item');
     if (!btn) return;
+    Snd?.unlock();
     const act = btn.dataset.act;
     closeMenu();
     if (act === 'sleep') window.hakimiAPI.toggleSleep(petCfg.id);
     else if (act === 'wand') window.hakimiAPI.triggerToy('wand');
     else if (act === 'fish') window.hakimiAPI.triggerToy('fish');
+    else if (act === 'ball') window.hakimiAPI.triggerToy('ball');
+    else if (act === 'clear-toys') window.hakimiAPI.triggerToy('clear');
     else if (act === 'meme') showRandomMeme();
+    else if (act === 'switch-pack') window.hakimiAPI.switchPetPack?.(petCfg.id, pickNextPackId());
+    else if (act === 'summon-dsh') window.hakimiAPI.spawnPet('dsh');
+    else if (act === 'summon-hakimi') window.hakimiAPI.spawnPet('hakimi');
     else if (act === 'add') window.hakimiAPI.spawnPet(petCfg.packId);
     else if (act === 'settings') window.hakimiAPI.openSettings();
   });
 
-  // Keyboard shortcuts while hovered (Z=sleep, M=meme, F=fish, W=wand)
+  // Keyboard shortcuts while hovered (Z=sleep, M=meme, F=fish, W=wand, B=ball)
   window.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') { closeMenu(); return; }
+    if (e.key === 'Escape') {
+      closeMenu();
+      return;
+    }
     if (!hovered) return;
+    Snd?.unlock();
     const k = e.key.toLowerCase();
     if (k === 'z') window.hakimiAPI.toggleSleep(petCfg.id);
     else if (k === 'm') showRandomMeme();
     else if (k === 'f') window.hakimiAPI.triggerToy('fish');
     else if (k === 'w') window.hakimiAPI.triggerToy('wand');
+    else if (k === 'b') window.hakimiAPI.triggerToy('ball');
   });
 
   // Pointer drag + double-click slingshot + click reactions
   hitboxEl.addEventListener('mousedown', (e) => {
     if (e.button !== 0) return;
+    Snd?.unlock();
     closeMenu();
     const now = performance.now();
     pointerDownTime = now;
@@ -490,12 +718,15 @@
       return;
     }
 
-    // Double-click-hold enters SLINGSHOT mode! (dsh-pet signature move)
+    // Double-click-hold enters SLINGSHOT mode!
     if (now - lastClickTime < 340) {
       lastClickTime = 0;
       mode = 'slingshot';
       walkTargetX = null;
-      vx = 0; vy = 0;
+      isChasingToy = false;
+      pounceState = 'none';
+      vx = 0;
+      vy = 0;
       slingOriginX = e.screenX;
       slingOriginY = e.screenY;
       slingCurX = e.screenX;
@@ -509,12 +740,15 @@
 
     mode = 'drag';
     walkTargetX = null;
-    vx = 0; vy = 0;
+    isChasingToy = false;
+    pounceState = 'none';
+    vx = 0;
+    vy = 0;
     dragOffsetX = e.screenX - stageX;
     dragOffsetY = e.screenY - stageY;
     dragTrail = [{ t: now, x: e.screenX, y: e.screenY }];
     hitboxEl.classList.add('dragging');
-    if (pack.animations.drag.length) playClip(pick(pack.animations.drag), { loop: true });
+    playClip(getDragAnim(), { loop: true });
     updateMousePassthrough();
   });
 
@@ -528,8 +762,12 @@
     if (mode !== 'drag') return;
     const now = performance.now();
     dragTrail.push({ t: now, x: e.screenX, y: e.screenY });
-    const cutoff = now - TRAIL_KEEP_MS;
-    while (dragTrail.length > 2 && dragTrail[0].t < cutoff) dragTrail.shift();
+    if (typeof Phys.trimTrail === 'function') {
+      dragTrail = Phys.trimTrail(dragTrail, now);
+    } else {
+      const cutoff = now - (Phys.TRAIL_KEEP_MS ?? 200);
+      while (dragTrail.length > 2 && dragTrail[0].t < cutoff) dragTrail.shift();
+    }
     if (!config.physics.dragSpring) {
       stageX = e.screenX - dragOffsetX;
       stageY = e.screenY - dragOffsetY;
@@ -546,17 +784,14 @@
       mode = 'idle';
       renderSlingshotLine();
       if (dist > 14) {
-        const power = dist / (dims.stageW * SLINGSHOT_REF_RATIO);
-        const angle = (Math.atan2(dy, -dx) * 180) / Math.PI;
-        const spd = THROW_SPEED_ANCHOR * power * config.physics.throwPower;
-        const rad = (angle * Math.PI) / 180;
-        vx = Math.cos(rad) * spd;
-        vy = -Math.sin(rad) * spd;
-        mode = 'flying';
+        const power = Phys.slingshotPower(dist, dims.stageW);
+        const angle = Phys.pullAngle(dx, dy);
+        const vel = Phys.slingshotVelocity(angle, power, config.physics.throwPower);
+        enterFlying(vel.vx, vel.vy, true);
         showBubble('咻——起飞啦！！', 1800);
-        if (pack.animations.drag.length) playClip(pick(pack.animations.drag), { loop: true });
+        playClip(getDragAnim(), { loop: true });
       } else {
-        scheduleNextIdleAction();
+        settleOrDropToFloor();
       }
       updateMousePassthrough();
       return;
@@ -568,41 +803,43 @@
     const moveDist = Math.hypot(e.screenX - pointerDownScreenX, e.screenY - pointerDownScreenY);
 
     if (moveDist < 8 && now - pointerDownTime < 260) {
-      // Quick click → pet / poke reaction based on vertical zone!
+      // Quick click -> zone-based interactive reaction (works for Hakimi & DSH)
       lastClickTime = now;
       mode = 'special';
       startSquash(0.72);
+      Snd?.playPetHappy();
       const rect = hitboxEl.getBoundingClientRect();
       const relY = (e.clientY - rect.top) / Math.max(1, rect.height);
+      const finishReaction = () => {
+        if (mode === 'special') settleOrDropToFloor();
+      };
       if (relY < 0.36) {
         spawnFx('♡', '#FF2D55');
         spawnFx('♡', '#FF6B8B');
         showBubble(pick(['摸摸头最舒服啦～', '呼噜呼噜 ♡', '最喜欢被摸头了！']), 2800);
-        playClip('pet_blush', { loop: false, onEnd: () => { if (mode === 'special') { mode = 'idle'; scheduleNextIdleAction(); } } });
+        playClip(getBlushAnim(), { loop: false, onEnd: finishReaction });
       } else if (relY < 0.62) {
         showBubble(pick(['别戳脸啦，会鼓起来的！', '哼！不理你了～', '呀，好痒！']), 2800);
-        playClip('poke_pout', { loop: false, onEnd: () => { if (mode === 'special') { mode = 'idle'; scheduleNextIdleAction(); } } });
+        playClip(getPoutAnim(), { loop: false, onEnd: finishReaction });
       } else {
         spawnFx('✦', '#007AFF');
-        showBubble(pick(['好耶！一起玩嘛～', '喵呜 ♪', '给你跳一个！']), 2800);
-        playClip('happy_jump', { loop: false, onEnd: () => { if (mode === 'special') { mode = 'idle'; scheduleNextIdleAction(); } } });
+        showBubble(pick(['好耶！一起玩嘛～', '元气满满 ♪', '给你跳一个！']), 2800);
+        playClip(getHappyJumpAnim(), { loop: false, onEnd: finishReaction });
       }
       updateMousePassthrough();
       return;
     }
 
-    // Drag release → estimate throw velocity or gentle drop under gravity!
-    const rel = estimateRelease(dragTrail, now, config.physics);
+    // Drag release -> estimate throw velocity or natural gravity drop
+    const rel = Phys.estimateReleaseVelocity(dragTrail, now, config.physics);
     if (rel) {
-      vx = rel.vx;
-      vy = rel.vy;
-      mode = 'flying';
-      showBubble(pick(['哇啊要飞起来啦！', '慢点慢点——！', '起飞喵！']), 1800);
+      enterFlying(rel.vx, rel.vy, true);
+      showBubble(pick(['哇啊要飞起来啦！', '慢点慢点——！', '起飞咯！！']), 1800);
+      playClip(getDragAnim(), { loop: true });
     } else {
       const b = getBounds();
       if (stageY < b.maxY - 8 && config.physics.gravity > 0) {
-        vx = 0; vy = 0;
-        mode = 'flying';
+        enterFlying(0, 0, true);
       } else {
         mode = 'idle';
         scheduleNextIdleAction();
@@ -623,6 +860,34 @@
       syncWindowPosition();
     } else if (cmd.type === 'work-area') {
       workArea = cmd.workArea;
+    } else if (cmd.type === 'set-pack') {
+      if (cmd.pack) pack = cmd.pack;
+      if (cmd.petCfg) petCfg = cmd.petCfg;
+      facing = pack?.defaultFacing || 'right';
+      activeMoveClip = '';
+      walkTargetX = null;
+      pounceState = 'none';
+      layoutStage();
+      if (mode.startsWith('sleep') && pack?.animations?.sleep) {
+        mode = 'sleep_loop';
+        playClip(pack.animations.sleep.loop, { loop: true });
+      } else {
+        mode = 'idle';
+        playClip(getIdleAnim(), {
+          loop: false,
+          onEnd: () => {
+            if (mode === 'idle') scheduleNextIdleAction();
+          },
+        });
+        const greeting =
+          pack?.id === 'dsh'
+            ? '大肥鱼报道！Ciallo～'
+            : pack?.id === 'hakimi'
+              ? '哈基米闪亮登场 ✨'
+              : `${petCfg.name || pack?.name || '桌宠'} 切换完成 ✨`;
+        showBubble(greeting, 3600, 'happy');
+        Snd?.playPetHappy();
+      }
     } else if (cmd.type === 'say') {
       if (mode.startsWith('sleep')) return;
       showBubble(cmd.text, cmd.durationMs || 4500, cmd.meme || null);
@@ -633,28 +898,42 @@
     } else if (cmd.type === 'play-anim') {
       if (mode.startsWith('sleep')) return;
       mode = 'special';
-      playClip(cmd.name, { loop: false, onEnd: () => { if (mode === 'special') { mode = 'idle'; scheduleNextIdleAction(); } } });
+      playClip(cmd.name, {
+        loop: false,
+        onEnd: () => {
+          if (mode === 'special') settleOrDropToFloor();
+        },
+      });
     } else if (cmd.type === 'collision-impulse') {
-      if (mode === 'drag' || mode === 'slingshot') return;
-      if (mode.startsWith('sleep')) return;
+      if (mode === 'drag' || mode === 'slingshot' || mode.startsWith('sleep')) return;
       stageX += cmd.dx || 0;
       stageY += cmd.dy || 0;
-      vx = cmd.vx;
-      vy = cmd.vy;
-      mode = 'flying';
-      startSquash(landingSquash(cmd.impactSpeed || 800));
-      if ((cmd.impactSpeed || 0) > 650) {
-        showBubble(pick(['哎哟撞一起啦！', '碰碰车喵！', '好弹！']), 2200);
+      const imp = cmd.impactSpeed || 800;
+      const wasFlying = mode === 'flying';
+      enterFlying(cmd.vx, cmd.vy, !wasFlying);
+      maxFlightImpactSpeed = Math.max(maxFlightImpactSpeed, imp);
+      startSquash(Phys.landingSquash(imp));
+      Snd?.playCollide(imp);
+      playClip(getDragAnim(), { loop: true });
+      if (imp > 550) {
+        showBubble(pick(['哎哟撞一起啦！', '碰碰车发射！', '好弹！！']), 2200);
       }
     }
   });
 
-  window.hakimiAPI.onConfigUpdate(({ config: nextCfg, petPacks }) => {
+  window.hakimiAPI.onConfigUpdate(({ config: nextCfg, petPacks: nextPacks }) => {
     config = nextCfg;
+    if (nextPacks) petPacks = nextPacks;
     const found = config.pets.find((p) => p.id === petCfg.id);
     if (found) petCfg = found;
-    if (petPacks && petPacks[petCfg.packId]) pack = petPacks[petCfg.packId];
+    if (petPacks && petPacks[petCfg.packId]) {
+      const changedPack = pack?.id !== petPacks[petCfg.packId].id;
+      pack = petPacks[petCfg.packId];
+      if (changedPack) layoutStage();
+    }
+    Snd?.setEnabled(config.soundEnabled !== false);
     applyTheme();
+    updateContextMenuLabels();
     updateMousePassthrough();
   });
 
@@ -663,11 +942,11 @@
     if (!config.workStatusEnabled || mode.startsWith('sleep') || mode === 'drag' || mode === 'flying') return;
     if (!st) return;
     const phase = st.phase || 'idle';
-    const animMap = pack.animations.work || {};
+    const animMap = pack?.animations?.work || {};
     if (st.text) {
       let meme = null;
-      if (phase === 'success' && Math.random() < 0.35) meme = 'meme_done';
-      else if (phase === 'error') meme = 'meme_error';
+      if (phase === 'success' && Math.random() < 0.35) meme = 'done';
+      else if (phase === 'error') meme = 'error';
       showBubble(st.text, st.busy ? 7500 : 5000, meme);
     }
     if (st.busy) {
@@ -680,22 +959,29 @@
       const targetAnim = animMap[phase];
       if (targetAnim) {
         mode = 'special';
-        playClip(targetAnim, { loop: false, onEnd: () => { if (mode === 'special') { mode = 'idle'; scheduleNextIdleAction(); } } });
+        playClip(targetAnim, {
+          loop: false,
+          onEnd: () => {
+            if (mode === 'special') settleOrDropToFloor();
+          },
+        });
       }
     } else if (mode === 'work') {
-      mode = 'idle';
-      scheduleNextIdleAction();
+      settleOrDropToFloor();
     }
   });
 
   // System speaker audio beat reaction (zero mic)
   window.hakimiAPI.onAudioPeak((peak) => {
-    if (!config.musicReact) { audioPeakSmooth = 0; return; }
+    if (!config.musicReact) {
+      audioPeakSmooth = 0;
+      return;
+    }
     audioPeakSmooth = audioPeakSmooth * 0.65 + peak * 0.35;
     const now = performance.now();
     if (audioPeakSmooth > 0.06) {
       if (!musicActiveSince) musicActiveSince = now;
-      if (now - musicActiveSince > 1100 && mode === 'idle' && pack.animations.music.length) {
+      if (now - musicActiveSince > 1100 && mode === 'idle' && !hasAnyActiveToy() && pack?.animations?.music?.length) {
         mode = 'music';
         playClip(pick(pack.animations.music), { loop: true });
       }
@@ -712,12 +998,121 @@
     }
   });
 
-  // Toys (cat wand & tossed fish)
+  // Toys 2.0 state sync from main process (screen coordinates)
   window.hakimiAPI.onToyState((ts) => {
-    toyState = ts || { wandActive: false, wandX: 0, wandY: 0, fishes: [] };
+    toyState = {
+      wandActive: false,
+      wandX: 0,
+      wandY: 0,
+      wandTipX: 0,
+      wandTipY: 0,
+      fishHoldActive: false,
+      heldFishX: 0,
+      heldFishY: 0,
+      fishes: [],
+      balls: [],
+      ...(ts || {}),
+    };
   });
 
-  // 60fps Physics + Motion + Toy Chase + Squash & Tilt Loop
+  // Toys 2.0 authoritative multi-pet events (fish competition, held fish, wand/ball rally)
+  window.hakimiAPI.onToyEvent?.((evt) => {
+    if (!evt || !evt.type) return;
+    const now = performance.now();
+
+    // Track teammate position for smart 2-pet ball passing
+    const actorId = evt.winnerPetId || evt.petId;
+    if (actorId && actorId !== petCfg.id && Number.isFinite(evt.x) && Number.isFinite(evt.y)) {
+      lastTeammatePos = { x: evt.x, y: evt.y, ts: now };
+    }
+
+    if (evt.type === 'fish-claimed') {
+      if (evt.fishId != null) {
+        claimedFishIds.add(evt.fishId);
+        if (claimedFishIds.size > 300) {
+          const oldest = claimedFishIds.values().next().value;
+          claimedFishIds.delete(oldest);
+        }
+      }
+      if (mode.startsWith('sleep') || mode === 'drag' || mode === 'slingshot') return;
+
+      if (evt.winnerPetId === petCfg.id) {
+        chasingFishId = null;
+        isChasingToy = false;
+        mode = 'special';
+        Snd?.playCrunch();
+        startSquash(0.75);
+        spawnFx('♡', '#FF2D55');
+        spawnFx('♡', '#FF9500');
+        spawnFx('✦', '#FFCC00');
+        showBubble(pick(['啊呜！小鱼干真香 ♡', '抢到啦！咔嚓咔嚓～', '一口吞掉超满足 ♡']), 3200, 'fish');
+        playClip(getEatFishAnim(), {
+          loop: false,
+          onEnd: () => {
+            if (mode === 'special') settleOrDropToFloor();
+          },
+        });
+      } else if (chasingFishId != null && chasingFishId === evt.fishId) {
+        chasingFishId = null;
+        isChasingToy = false;
+        mode = 'special';
+        startSquash(0.82);
+        const loserLines = [
+          '呜哇被抢走啦！',
+          '分我一口嘛！',
+          evt.winnerName ? `${evt.winnerName}吃太快啦哼！` : '慢了一步呜呜！',
+        ];
+        showBubble(pick(loserLines), 2800);
+        playClip(getPoutAnim(), {
+          loop: false,
+          onEnd: () => {
+            if (mode === 'special') settleOrDropToFloor();
+          },
+        });
+      }
+    } else if (evt.type === 'held-fish-eaten') {
+      if (mode.startsWith('sleep') || mode === 'drag' || mode === 'slingshot') return;
+      if (evt.winnerPetId === petCfg.id) {
+        wasChasingHeldFish = false;
+        isChasingToy = false;
+        mode = 'special';
+        Snd?.playCrunch();
+        startSquash(0.75);
+        spawnFx('♡', '#FF2D55');
+        spawnFx('♡', '#FF6B8B');
+        spawnFx('✦', '#FFCC00');
+        showBubble(pick(['啊呜！直接叼走小鱼干 ♡', '咔嚓咔嚓，谢谢投喂～', '再来一条嘛 ♡']), 3000, 'fish');
+        playClip(getEatFishAnim(), {
+          loop: false,
+          onEnd: () => {
+            if (mode === 'special') settleOrDropToFloor();
+          },
+        });
+      } else if (wasChasingHeldFish) {
+        wasChasingHeldFish = false;
+        showBubble(pick(['呜哇被抢先叼走啦！', '下一条是我的！']), 2200);
+      }
+    }
+  });
+
+  // Helper: 2D full-screen smooth move toward (tx, ty)
+  function moveToward2D(tx, ty, speedPxPerSec, dt, b) {
+    const { cx, cy } = getPetCenter();
+    const dx = tx - cx;
+    const dy = ty - cy;
+    const dist = Math.hypot(dx, dy);
+    if (dist < 1e-3) return { dx, dy, dist, moved: false };
+    if (Math.abs(dx) > 8) facing = dx >= 0 ? 'right' : 'left';
+    const step = Math.min(dist, speedPxPerSec * dt);
+    const nx = cx + (dx / dist) * step;
+    const ny = cy + (dy / dist) * step;
+    const prevX = stageX;
+    const prevY = stageY;
+    setCenterPosition(nx, ny, b);
+    return { dx, dy, dist, moved: Math.abs(stageX - prevX) > 0.05 || Math.abs(stageY - prevY) > 0.05 };
+  }
+
+  // 60fps Physics + Motion + Full-Screen Toy Chase + Squash & Tilt Loop
   let lastFrameTs = performance.now();
   function tick(now) {
     const dt = Math.min(Math.max((now - lastFrameTs) / 1000, 0.001), 0.05);
@@ -725,17 +1120,39 @@
 
     let posChanged = false;
     const b = getBounds();
+    const anyToyActive = hasAnyActiveToy();
+
+    // If wand just closed (or all toys just cleared) while pet is airborne -> graceful gravity fall back to desktop!
+    const wandJustClosed = wasWandActive && !toyState.wandActive;
+    const toysJustCleared = wasAnyToyActive && !anyToyActive;
+    wasWandActive = Boolean(toyState.wandActive);
+    wasAnyToyActive = anyToyActive;
+
+    if (
+      (wandJustClosed || toysJustCleared) &&
+      stageY < b.maxY - 12 &&
+      mode !== 'drag' &&
+      mode !== 'slingshot' &&
+      mode !== 'flying' &&
+      !mode.startsWith('sleep') &&
+      config.physics.gravity > 0
+    ) {
+      enterFlying(toyRecoilVx * 0.4, 0, true);
+      playClip(getDragAnim(), { loop: true });
+    }
 
     if (mode === 'drag' && config.physics.dragSpring && dragTrail.length) {
       const targetX = dragTrail[dragTrail.length - 1].x - dragOffsetX;
       const targetY = dragTrail[dragTrail.length - 1].y - dragOffsetY;
-      const rx = springAdvance(stageX, vx, targetX, dt, config.physics.throwPower);
-      const ry = springAdvance(stageY, vy, targetY, dt, config.physics.throwPower);
-      stageX = rx.x; vx = rx.v;
-      stageY = ry.x; vy = ry.v;
+      const rx = Phys.springAdvance(stageX, vx, targetX, dt, config.physics.throwPower);
+      const ry = Phys.springAdvance(stageY, vy, targetY, dt, config.physics.throwPower);
+      stageX = rx.x;
+      vx = rx.v;
+      stageY = ry.x;
+      vy = ry.v;
       posChanged = true;
     } else if (mode === 'flying') {
-      const res = throwFrame({ x: stageX, y: stageY, vx, vy }, dt, b, config.physics);
+      const res = Phys.throwFrame({ x: stageX, y: stageY, vx, vy }, dt, b, config.physics);
       stageX = res.x;
       stageY = res.y;
       vx = res.vx;
@@ -744,73 +1161,292 @@
 
       if (config.physics.flightTilt) {
         const spd = Math.hypot(vx, vy);
-        if (spd > 280) tiltDeg = flightTiltDeg(vx, vy) * 0.28;
+        if (spd > 150) {
+          tiltDeg = Phys.flightTiltDeg(vx, vy);
+        } else {
+          tiltDeg = Phys.easeTiltDeg(tiltDeg, 0, dt);
+        }
       }
+
+      // CRITICAL: On wall/ceiling/floor impact, NEVER change mode or interrupt flight!
       if (res.bounced && res.hit) {
-        startSquash(landingSquash(res.hit.speed));
-        if (res.hit.speed > 760) triggerImpactAnim();
+        startSquash(Phys.landingSquash(res.hit.speed));
+        Snd?.playBounce(res.hit.speed);
+        maxFlightImpactSpeed = Math.max(maxFlightImpactSpeed, res.hit.speed);
       }
+
+      // Only leave flying when physics has completely come to rest
       if (res.atRest) {
-        vx = 0; vy = 0;
-        if (mode === 'flying') {
+        vx = 0;
+        vy = 0;
+        const peakImpact = maxFlightImpactSpeed;
+        maxFlightImpactSpeed = 0;
+        if (
+          config.physics.impactAnimEnabled &&
+          peakImpact > IMPACT_ANIM_MIN_SPEED &&
+          (pack?.animations?.impacts?.length || 0) > 0
+        ) {
+          triggerPostLandingImpact();
+        } else {
           mode = 'idle';
           scheduleNextIdleAction();
         }
       }
+    } else if (
+      !mode.startsWith('sleep') &&
+      mode !== 'drag' &&
+      mode !== 'slingshot' &&
+      mode !== 'special' &&
+      mode !== 'impact' &&
+      anyToyActive
+    ) {
+      // Toy AI interrupts idle / walk / music / work
+      if (mode === 'walk' || mode === 'music' || mode === 'work') {
+        walkTargetX = null;
+        mode = 'idle';
+      }
+      isChasingToy = true;
+      const { cx, cy } = getPetCenter();
+
+      // Apply short playful recoil after swatting wand/ball
+      if (now < toyRecoilUntil) {
+        stageX = Math.max(b.minX, Math.min(b.maxX, stageX + toyRecoilVx * dt));
+        stageY = Math.max(b.minY, Math.min(b.maxY, stageY + toyRecoilVy * dt));
+        toyRecoilVx *= Math.max(0, 1 - 4.5 * dt);
+        toyRecoilVy *= Math.max(0, 1 - 4.5 * dt);
+        posChanged = true;
+      } else {
+        // Priority 1: Small Dried Fish (thrown fishes OR hand-held fish)
+        const availFishes = (toyState.fishes || []).filter((f) => !claimedFishIds.has(f.id));
+        let closestFish = null;
+        let closestFishDist = Infinity;
+        for (const f of availFishes) {
+          const d = Math.hypot(f.x - cx, f.y - cy);
+          if (d < closestFishDist) {
+            closestFishDist = d;
+            closestFish = f;
+          }
+        }
+        const heldDist = toyState.fishHoldActive
+          ? Math.hypot((toyState.heldFishX ?? 0) - cx, (toyState.heldFishY ?? 0) - cy)
+          : Infinity;
+
+        if (closestFish || toyState.fishHoldActive) {
+          pounceState = 'none';
+          // Choose closer fish (held fish wins if significantly closer, e.g. held right in front of nose)
+          const chaseHeld = toyState.fishHoldActive && (!closestFish || heldDist < closestFishDist * 0.72);
+          if (chaseHeld) {
+            wasChasingHeldFish = true;
+            chasingFishId = null;
+            const tx = toyState.heldFishX ?? cx;
+            const ty = toyState.heldFishY ?? cy;
+            if (heldDist < 64) {
+              if (now - lastHeldFishEatReq > 900) {
+                lastHeldFishEatReq = now;
+                window.hakimiAPI.sendToyEvent?.({
+                  type: 'eat-held-fish',
+                  petId: petCfg.id,
+                  petName: petCfg.name,
+                  x: cx,
+                  y: cy,
+                });
+              }
+            } else {
+              ensureRunningClip(true);
+              const res = moveToward2D(tx, ty, 355, dt, b);
+              if (res.moved) posChanged = true;
+            }
+          } else if (closestFish) {
+            wasChasingHeldFish = false;
+            chasingFishId = closestFish.id;
+            if (closestFishDist < 62) {
+              const lastReq = fishEatReqCooldown.get(closestFish.id) || 0;
+              if (now - lastReq > 350) {
+                fishEatReqCooldown.set(closestFish.id, now);
+                window.hakimiAPI.sendToyEvent?.({
+                  type: 'eat-fish',
+                  fishId: closestFish.id,
+                  petId: petCfg.id,
+                  petName: petCfg.name,
+                  x: closestFish.x,
+                  y: closestFish.y,
+                });
+              }
+            } else {
+              ensureRunningClip(true);
+              const leapBoost = closestFish.y < cy - 60 ? 440 : 385;
+              const res = moveToward2D(closestFish.x, closestFish.y, leapBoost, dt, b);
+              if (res.moved) posChanged = true;
+            }
+          }
+        } else if (toyState.wandActive) {
+          // Priority 2: Cat Wand 2.0 (Full-screen 2D chase + crouch & pounce when raised high + bat star pendant)
+          wasChasingHeldFish = false;
+          chasingFishId = null;
+          const tx = toyState.wandTipX ?? toyState.wandX ?? cx;
+          const ty = toyState.wandTipY ?? toyState.wandY ?? cy;
+          const dx = tx - cx;
+          const dy = ty - cy;
+          const dist = Math.hypot(dx, dy);
+          if (Math.abs(dx) > 10) facing = dx >= 0 ? 'right' : 'left';
+
+          if (dist < 68 && now - lastWandBatTs > 450) {
+            lastWandBatTs = now;
+            pounceState = 'none';
+            const dirX = dx >= 0 ? 1 : -1;
+            const batVx = dirX * (580 + Math.random() * 280);
+            const batVy = -(420 + Math.random() * 260);
+            window.hakimiAPI.sendToyEvent?.({
+              type: 'bat-wand',
+              petId: petCfg.id,
+              vx: batVx,
+              vy: batVy,
+              x: cx,
+              y: cy,
+            });
+            Snd?.playWandBell();
+            startSquash(0.74);
+            spawnFx('✦', '#007AFF');
+            spawnFx('♡', '#FF2D55');
+            spawnFx('★', '#FFCC00');
+            playClip(getHappyJumpAnim(), {
+              loop: false,
+              onEnd: () => {
+                if (mode === 'idle' && !hasAnyActiveToy()) scheduleNextIdleAction();
+              },
+            });
+            // Playful gentle recoil away from wand so she loops into another pounce
+            toyRecoilVx = -dirX * 150;
+            toyRecoilVy = 85;
+            toyRecoilUntil = now + 240;
+          } else if (pounceState === 'crouch') {
+            // Brief crouch-charge before leaping upward!
+            if (now >= pounceUntil) {
+              pounceState = 'leap';
+              pounceUntil = now + 440;
+              pounceTargetX = tx;
+              pounceTargetY = ty;
+              ensureRunningClip(true);
+            }
+          } else if (pounceState === 'leap') {
+            // High-speed upward pounce toward raised wand!
+            const res = moveToward2D(pounceTargetX, pounceTargetY, 680, dt, b);
+            if (res.moved) posChanged = true;
+            if (now >= pounceUntil || res.dist < 56) {
+              pounceState = 'none';
+            }
+          } else if (dy < -95 && Math.abs(dx) < 260 && now - lastPounceTs > 950) {
+            // Wand lifted high above pet -> crouch & charge!
+            lastPounceTs = now;
+            pounceState = 'crouch';
+            pounceUntil = now + 165;
+            startSquash(0.7);
+          } else if (dist > 44) {
+            // Agile full-screen X/Y chase
+            ensureRunningClip(true);
+            const chaseSpeed = Math.min(360, Math.max(190, dist * 1.45));
+            const res = moveToward2D(tx, ty, chaseSpeed, dt, b);
+            if (res.moved) posChanged = true;
+          }
+        } else if (toyState.balls && toyState.balls.length > 0) {
+          // Priority 3: Bouncing Toy Ball (Full-screen chase + head/paw volley + 2-pet rally!)
+          wasChasingHeldFish = false;
+          chasingFishId = null;
+          pounceState = 'none';
+          let closestBall = null;
+          let closestBallDist = Infinity;
+          for (const ball of toyState.balls) {
+            const d = Math.hypot(ball.x - cx, ball.y - cy);
+            if (d < closestBallDist) {
+              closestBallDist = d;
+              closestBall = ball;
+            }
+          }
+          if (closestBall) {
+            const lastBat = ballBatCooldown.get(closestBall.id) || 0;
+            if (closestBallDist < 66 && now - lastBat > 420) {
+              ballBatCooldown.set(closestBall.id, now);
+              // Aim toward teammate pet if known and far enough, else across desktop
+              let dirX;
+              if (
+                lastTeammatePos &&
+                now - lastTeammatePos.ts < 15000 &&
+                Math.hypot(lastTeammatePos.x - closestBall.x, lastTeammatePos.y - closestBall.y) > 160
+              ) {
+                dirX = lastTeammatePos.x >= closestBall.x ? 1 : -1;
+              } else {
+                const screenMidX = workArea.x + workArea.width * 0.5;
+                dirX = cx < screenMidX ? 1 : -1;
+              }
+              facing = dirX > 0 ? 'right' : 'left';
+              const batVx = dirX * (560 + Math.random() * 320);
+              const batVy = -(650 + Math.random() * 280);
+              window.hakimiAPI.sendToyEvent?.({
+                type: 'bat-ball',
+                ballId: closestBall.id,
+                petId: petCfg.id,
+                vx: batVx,
+                vy: batVy,
+                x: closestBall.x,
+                y: closestBall.y,
+              });
+              Snd?.playBallPop();
+              startSquash(0.73);
+              spawnFx('✦', '#007AFF');
+              spawnFx('○', '#5856D6');
+              playClip(getHappyJumpAnim(), {
+                loop: false,
+                onEnd: () => {
+                  if (mode === 'idle' && !hasAnyActiveToy()) scheduleNextIdleAction();
+                },
+              });
+              toyRecoilVx = -dirX * 110;
+              toyRecoilVy = 55;
+              toyRecoilUntil = now + 200;
+            } else {
+              ensureRunningClip(true);
+              const res = moveToward2D(closestBall.x, closestBall.y, 370, dt, b);
+              if (res.moved) posChanged = true;
+            }
+          }
+        }
+      }
     } else if (mode === 'walk' && walkTargetX !== null) {
+      isChasingToy = false;
       const dx = walkTargetX - stageX;
       const step = Math.sign(dx) * Math.min(Math.abs(dx), 115 * dt);
       stageX += step;
       posChanged = true;
       if (Math.abs(dx) < 3) walkTargetX = null;
-    } else if ((mode === 'idle' || mode === 'music') && !mode.startsWith('sleep')) {
-      // Toy chase: fish takes priority, then wand!
-      const targetFish = (toyState.fishes || []).find((f) => f.landed && !eatenFishIds.has(f.id));
-      if (targetFish) {
-        const petCenterX = stageX + dims.stageW / 2;
-        const dx = targetFish.x - petCenterX;
-        if (Math.abs(dx) > 36) {
-          facing = dx >= 0 ? 'right' : 'left';
-          if (currentAnimName !== 'walk_right' && pack.animations.moves.length) {
-            playClip('walk_right', { loop: true });
-          }
-          stageX = Math.max(b.minX, Math.min(b.maxX, stageX + Math.sign(dx) * 240 * dt));
-          posChanged = true;
-        } else {
-          eatenFishIds.add(targetFish.id);
-          mode = 'special';
-          spawnFx('♡', '#FF2D55');
-          showBubble('啊呜！小鱼干真香 ♡', 3400, 'meme_fish');
-          playClip('idle_eat_fish', {
-            loop: false,
-            onEnd: () => { if (mode === 'special') { mode = 'idle'; scheduleNextIdleAction(); } },
-          });
-        }
-      } else if (toyState.wandActive) {
-        const petCenterX = stageX + dims.stageW / 2;
-        const dx = toyState.wandX - petCenterX;
-        if (Math.abs(dx) > 58) {
-          facing = dx >= 0 ? 'right' : 'left';
-          if (currentAnimName !== 'walk_right') playClip('walk_right', { loop: true });
-          stageX = Math.max(b.minX, Math.min(b.maxX, stageX + Math.sign(dx) * 260 * dt));
-          posChanged = true;
-        } else if (currentAnimName === 'walk_right') {
-          playClip('happy_jump', { loop: false, onEnd: () => { if (mode === 'idle') scheduleNextIdleAction(); } });
-        }
+    } else {
+      isChasingToy = false;
+      wasChasingHeldFish = false;
+      chasingFishId = null;
+      pounceState = 'none';
+      // If somehow left in idle while looping a move clip after toys stopped, return smoothly to idle clip
+      if (mode === 'idle' && currentAnimLoop && (pack?.animations?.moves || []).includes(currentAnimName)) {
+        scheduleNextIdleAction();
       }
     }
 
-    // Recover flight tilt smoothly when not flying fast
+    // Recover flight tilt smoothly when not flying
     if (mode !== 'flying' && Math.abs(tiltDeg) > 0.05) {
-      tiltDeg = easeTilt(tiltDeg, 0, dt);
+      tiltDeg =
+        typeof Phys.easeTiltDeg === 'function'
+          ? Phys.easeTiltDeg(tiltDeg, 0, dt)
+          : tiltDeg * Math.max(0, 1 - 18 * dt);
     }
 
     // Squash & stretch curve + subtle music beat bounce
     let scaleY = 1;
     if (squashStart > 0) {
       const u = (now - squashStart) / SQ_DURATION_MS;
-      if (u >= 1) { squashStart = 0; scaleY = 1; }
-      else scaleY = squashScale(u, squashDepth);
+      if (u >= 1) {
+        squashStart = 0;
+        scaleY = 1;
+      } else {
+        scaleY = typeof Phys.squashScale === 'function' ? Phys.squashScale(u, squashDepth) : 1;
+      }
     } else if (mode === 'music' && audioPeakSmooth > 0.08) {
       scaleY = 1 - Math.min(0.06, audioPeakSmooth * 0.14);
     }
@@ -818,7 +1454,7 @@
 
     if (posChanged) syncWindowPosition();
 
-    // Report state to main collision broker at ~30Hz (or immediately while flying)
+    // Report state to main collision broker (~60Hz while flying, ~11Hz while idle)
     if (now - lastReportTs > (mode === 'flying' ? 16 : 90)) {
       lastReportTs = now;
       window.hakimiAPI.reportState({
@@ -840,12 +1476,21 @@
   applyTheme();
   layoutStage();
   syncWindowPosition();
-  if (petCfg.sleeping && pack.animations.sleep) {
+  if (petCfg.sleeping && pack?.animations?.sleep) {
     mode = 'sleep_loop';
     playClip(pack.animations.sleep.loop, { loop: true });
   } else {
-    playClip('idle_breathe', { loop: false, onEnd: () => { if (mode === 'idle') scheduleNextIdleAction(); } });
-    showBubble('哈基米 Pro v4.0 上线啦 ✨', 3600, 'meme_happy');
+    playClip(getIdleAnim(), {
+      loop: false,
+      onEnd: () => {
+        if (mode === 'idle') scheduleNextIdleAction();
+      },
+    });
+    const bootLine =
+      pack?.id === 'dsh'
+        ? '大肥鱼上线啦！Ciallo～'
+        : `${petCfg.name || pack?.name || '哈基米'} Pro v4.1 上线啦 ✨`;
+    showBubble(bootLine, 3600, 'happy');
   }
   updateMousePassthrough();
   requestAnimationFrame(tick);

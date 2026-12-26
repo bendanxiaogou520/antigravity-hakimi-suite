@@ -1,7 +1,7 @@
 {
   "name": "hakimi-pet-pro",
-  "version": "4.0.0",
-  "description": "HakimiPet Pro v4.0 - 2D Flat-Cel Animated Desktop Pet with Bouncy Physics, Slingshot, Multi-Pet Collision, Sleep Mode, Toys, Music Rhythm, and Antigravity Live Work Status.",
+  "version": "4.1.0",
+  "description": "HakimiPet Pro v4.1 - Dual-Protagonist (Hakimi & DSH) 2D Flat-Cel Desktop Pet with Unified Bouncy Physics Presets, Soft Web Audio SFX, Full-Screen Toys 2.0 + HUD Capsule, Multi-Pet Collision, Music Rhythm, and Antigravity Live Work Status.",
   "main": "src/main.js",
   "license": "MIT",
   "scripts": {

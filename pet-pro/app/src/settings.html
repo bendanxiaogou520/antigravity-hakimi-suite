@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>哈基米桌宠 Pro · 设置</title>
+<title>哈基米桌宠 Pro · 控制卡片</title>
 <style>
   :root {
     --bg: #f2f2f7;
@@ -11,10 +11,14 @@
     --text: #1c1c1e;
     --sub: #8e8e93;
     --accent: #007aff;
+    --accent-soft: rgba(0, 122, 255, 0.12);
     --danger: #ff3b30;
+    --danger-soft: rgba(255, 59, 48, 0.12);
     --sep: rgba(60, 60, 67, 0.12);
     --switch-off: #e9e9eb;
     --pill-bg: #f2f2f7;
+    --seg-bg: #e5e5ea;
+    --seg-active: #ffffff;
   }
   [data-theme="dark"] {
     --bg: #1c1c1e;
@@ -22,10 +26,14 @@
     --text: #f2f2f7;
     --sub: #98989d;
     --accent: #0a84ff;
+    --accent-soft: rgba(10, 132, 255, 0.20);
     --danger: #ff453a;
+    --danger-soft: rgba(255, 69, 58, 0.18);
     --sep: rgba(255, 255, 255, 0.12);
     --switch-off: #3a3a3c;
     --pill-bg: #3a3a3c;
+    --seg-bg: #3a3a3c;
+    --seg-active: #636366;
   }
   * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
   html, body {
@@ -48,7 +56,7 @@
   .app-title { font-size: 18px; font-weight: 700; letter-spacing: -0.3px; }
   .badge {
     font-size: 11px; font-weight: 600; color: var(--accent);
-    background: rgba(0, 122, 255, 0.12); padding: 2px 8px; border-radius: 999px;
+    background: var(--accent-soft); padding: 2px 8px; border-radius: 999px;
   }
   .top-actions { -webkit-app-region: no-drag; display: flex; align-items: center; gap: 8px; }
   .icon-btn {
@@ -57,7 +65,10 @@
     display: inline-flex; align-items: center; justify-content: center;
   }
   .icon-btn:hover { color: var(--text); }
-  .icon-btn svg { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .icon-btn svg {
+    width: 16px; height: 16px; stroke: currentColor; fill: none;
+    stroke-width: 2; stroke-linecap: round; stroke-linejoin: round;
+  }
 
   .content {
     flex: 1; overflow-y: auto; padding: 4px 16px 24px;
@@ -69,6 +80,10 @@
     font-size: 12px; font-weight: 600; color: var(--sub);
     padding: 14px 12px 6px; letter-spacing: 0.2px;
   }
+  .section-hint {
+    font-size: 11.5px; color: var(--sub);
+    padding: 6px 12px 0; line-height: 1.45;
+  }
   .card {
     background: var(--card); border-radius: 14px; overflow: hidden;
   }
@@ -79,9 +94,9 @@
   .row + .row::before {
     content: ""; position: absolute; top: 0; left: 14px; right: 0; height: 1px; background: var(--sep);
   }
-  .row-main { display: flex; flex-direction: column; gap: 2px; }
+  .row-main { display: flex; flex-direction: column; gap: 2px; padding-right: 10px; }
   .row-title { font-size: 14px; font-weight: 500; }
-  .row-sub { font-size: 12px; color: var(--sub); }
+  .row-sub { font-size: 12px; color: var(--sub); line-height: 1.35; }
 
   /* Quick Interactive Toy Grid */
   .toy-grid {
@@ -92,11 +107,58 @@
     display: flex; flex-direction: column; align-items: center; justify-content: center;
     gap: 6px; padding: 10px 4px; border: none; border-radius: 12px;
     background: var(--pill-bg); color: var(--text); cursor: pointer;
-    font-size: 12px; font-weight: 500; transition: transform 0.12s ease, background 0.15s ease;
+    font-size: 12px; font-weight: 500; transition: transform 0.12s ease, background 0.15s ease, color 0.15s ease;
   }
-  .toy-btn:hover { background: rgba(0, 122, 255, 0.12); color: var(--accent); }
+  .toy-btn:hover { background: var(--accent-soft); color: var(--accent); }
+  .toy-btn.clear-toy:hover { background: var(--danger-soft); color: var(--danger); }
   .toy-btn:active { transform: scale(0.96); }
-  .toy-btn svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+  .toy-btn svg {
+    width: 18px; height: 18px; stroke: currentColor; fill: none;
+    stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round;
+  }
+
+  /* Quick Summon Bar for Dual Protagonists */
+  .duo-bar {
+    display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 12px;
+    position: relative;
+  }
+  .duo-btn {
+    flex: 1; min-width: 110px;
+    display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+    border: none; border-radius: 10px; padding: 8px 10px;
+    background: var(--pill-bg); color: var(--text);
+    font-size: 12.5px; font-weight: 600; cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease, transform 0.1s ease;
+    white-space: nowrap;
+  }
+  .duo-btn:hover { background: var(--accent-soft); color: var(--accent); }
+  .duo-btn.primary { background: var(--accent); color: #ffffff; }
+  .duo-btn.primary:hover { filter: brightness(1.06); color: #ffffff; }
+  .duo-btn:active { transform: scale(0.97); }
+  .duo-btn svg {
+    width: 14px; height: 14px; stroke: currentColor; fill: none;
+    stroke-width: 2; stroke-linecap: round; stroke-linejoin: round;
+  }
+
+  /* Apple iOS Segmented Control */
+  .seg-wrap {
+    padding: 10px 14px; position: relative;
+  }
+  .segmented {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px;
+    padding: 3px; border-radius: 10px; background: var(--seg-bg);
+  }
+  .seg-btn {
+    border: none; border-radius: 8px; padding: 7px 6px;
+    background: transparent; color: var(--text);
+    font-size: 12.5px; font-weight: 600; cursor: pointer;
+    transition: background 0.18s ease, color 0.18s ease, box-shadow 0.18s ease;
+  }
+  .seg-btn.active {
+    background: var(--seg-active);
+    color: var(--text);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+  }
 
   /* Apple iOS Switch */
   .ios-switch {
@@ -119,7 +181,10 @@
   .slider-row {
     display: flex; flex-direction: column; gap: 6px; padding: 10px 14px; position: relative;
   }
-  .slider-row + .slider-row::before, .row + .slider-row::before, .slider-row + .row::before {
+  .slider-row + .slider-row::before,
+  .row + .slider-row::before,
+  .slider-row + .row::before,
+  .seg-wrap + .slider-row::before {
     content: ""; position: absolute; top: 0; left: 14px; right: 0; height: 1px; background: var(--sep);
   }
   .slider-head { display: flex; justify-content: space-between; font-size: 13px; font-weight: 500; }
@@ -136,25 +201,44 @@
 
   /* Pill Action Buttons */
   .pill-btn {
-    border: none; border-radius: 9px; padding: 6px 12px;
-    font-size: 13px; font-weight: 600; cursor: pointer;
-    background: rgba(0, 122, 255, 0.12); color: var(--accent);
+    border: none; border-radius: 9px; padding: 6px 11px;
+    font-size: 12.5px; font-weight: 600; cursor: pointer;
+    background: var(--accent-soft); color: var(--accent);
+    white-space: nowrap;
   }
-  .pill-btn:hover { background: rgba(0, 122, 255, 0.2); }
-  .pill-btn.danger { background: rgba(255, 59, 48, 0.12); color: var(--danger); }
+  .pill-btn:hover { filter: brightness(0.95); }
+  .pill-btn.danger { background: var(--danger-soft); color: var(--danger); }
 
   .pet-item {
-    padding: 12px 14px; position: relative; display: flex; flex-direction: column; gap: 8px;
+    padding: 12px 14px; position: relative; display: flex; flex-direction: column; gap: 9px;
   }
-  .pet-item + .pet-item::before {
+  .pet-item::before {
     content: ""; position: absolute; top: 0; left: 14px; right: 0; height: 1px; background: var(--sep);
   }
-  .pet-top { display: flex; align-items: center; justify-content: space-between; }
+  .pet-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .pet-name { font-size: 14px; font-weight: 600; }
   .pet-meta { font-size: 12px; color: var(--sub); }
-  .pet-actions { display: flex; gap: 6px; }
+  .pet-actions { display: flex; gap: 6px; flex-shrink: 0; }
+
+  .pack-pills {
+    display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+  }
+  .pack-label {
+    font-size: 12px; color: var(--sub); width: 36px; flex-shrink: 0;
+  }
+  .pack-chip {
+    border: none; border-radius: 999px; padding: 4px 10px;
+    font-size: 12px; font-weight: 600; cursor: pointer;
+    background: var(--pill-bg); color: var(--sub);
+    transition: background 0.14s ease, color 0.14s ease;
+  }
+  .pack-chip:hover { color: var(--text); }
+  .pack-chip.active {
+    background: var(--accent); color: #ffffff;
+  }
+
   .footer-note {
-    text-align: center; font-size: 11px; color: var(--sub); padding: 14px 8px 4px; line-height: 1.5;
+    text-align: center; font-size: 11px; color: var(--sub); padding: 14px 8px 4px; line-height: 1.55;
   }
 </style>
 </head>
@@ -163,7 +247,7 @@
   <div class="topbar">
     <div class="title-wrap">
       <div class="app-title">哈基米桌宠</div>
-      <span class="badge">Pro v4.0</span>
+      <span class="badge">Pro v4.1</span>
     </div>
     <div class="top-actions">
       <button class="icon-btn" id="btn-theme" title="切换浅色/深色">
@@ -185,34 +269,58 @@
         </button>
         <button class="toy-btn" id="act-fish">
           <svg viewBox="0 0 24 24"><path d="M6.5 12c.94-3.46 4.94-6 8.5-6 3.56 0 6.06 2.54 7 6-.94 3.47-3.44 6-7 6s-7.56-2.53-8.5-6Z"/><path d="M7 10.67C7 8 5.58 5.97 2.73 5.5c-1 1.5-1 5 .23 6.5-1.24 1.5-1.24 5-.23 6.5C5.58 18.03 7 16 7 13.33"/></svg>
-          <span>喂小鱼干</span>
+          <span>小鱼干</span>
         </button>
-        <button class="toy-btn" id="act-sleep">
-          <svg viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
-          <span>一键哄睡</span>
+        <button class="toy-btn" id="act-ball">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M5.6 5.6c3.2 2.2 3.2 10.6 0 12.8"/><path d="M18.4 5.6c-3.2 2.2-3.2 10.6 0 12.8"/></svg>
+          <span>弹跳球</span>
         </button>
-        <button class="toy-btn" id="act-add">
-          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="16"/><line x1="8" y1="12" x2="16" y2="12"/></svg>
-          <span>多开一只</span>
+        <button class="toy-btn clear-toy" id="act-clear">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>
+          <span>收起玩具</span>
         </button>
       </div>
     </div>
+    <div class="section-hint">玩的时候按 Esc 或点右上角小胶囊即可一键收起；手拿小鱼干时左键甩出、右键收起。</div>
 
-    <div class="section-label">桌面宠物实例（支持多开互撞）</div>
-    <div class="card" id="pet-list"></div>
+    <div class="section-label">双主角与桌面宠物（哈基米 × 大肥鱼）</div>
+    <div class="card">
+      <div class="duo-bar">
+        <button class="duo-btn" id="act-summon-dsh">
+          <svg viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+          <span>召唤大肥鱼</span>
+        </button>
+        <button class="duo-btn primary" id="act-summon-duo">
+          <svg viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          <span>双宠同屏互玩</span>
+        </button>
+        <button class="duo-btn" id="act-summon-hakimi">
+          <svg viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+          <span>召唤哈基米</span>
+        </button>
+      </div>
+      <div id="pet-list"></div>
+    </div>
 
     <div class="section-label">全屏物理弹跳手感（双击按住可拉弹弓）</div>
     <div class="card">
+      <div class="seg-wrap">
+        <div class="segmented" id="preset-seg">
+          <button class="seg-btn" data-preset="classic">原版 Q 弹</button>
+          <button class="seg-btn" data-preset="pinball">疯狂弹珠</button>
+          <button class="seg-btn" data-preset="space">太空低重力</button>
+        </div>
+      </div>
       <div class="slider-row">
         <div class="slider-head"><span>重力大小</span><span class="slider-val" id="val-gravity">1400</span></div>
         <input type="range" id="sl-gravity" min="0" max="2800" step="50" />
       </div>
       <div class="slider-row">
-        <div class="slider-head"><span>四壁弹性（越满越弹）</span><span class="slider-val" id="val-restitution">0.78</span></div>
+        <div class="slider-head"><span>四壁弹性（越满越弹）</span><span class="slider-val" id="val-restitution">0.84</span></div>
         <input type="range" id="sl-restitution" min="0.2" max="0.98" step="0.02" />
       </div>
       <div class="slider-row">
-        <div class="slider-head"><span>甩抛与弹弓力度</span><span class="slider-val" id="val-power">1.0×</span></div>
+        <div class="slider-head"><span>甩抛与弹弓力度</span><span class="slider-val" id="val-power">1.1×</span></div>
         <input type="range" id="sl-power" min="0.5" max="2.2" step="0.1" />
       </div>
       <div class="row">
@@ -220,11 +328,11 @@
         <label class="ios-switch"><input type="checkbox" id="sw-ceiling" /><span class="track"></span></label>
       </div>
       <div class="row">
-        <div class="row-main"><div class="row-title">多开宠物弹性互撞</div><div class="row-sub">动量守恒弹飞，支持碰碰车玩法</div></div>
+        <div class="row-main"><div class="row-title">多开宠物弹性互撞</div><div class="row-sub">动量守恒弹飞，支持双宠碰碰车玩法</div></div>
         <label class="ios-switch"><input type="checkbox" id="sw-collision" /><span class="track"></span></label>
       </div>
       <div class="row">
-        <div class="row-main"><div class="row-title">撞墙眩晕动画</div><div class="row-sub">高速撞边时触发抱头冒金星动画</div></div>
+        <div class="row-main"><div class="row-title">落地撞晕动画</div><div class="row-sub">高速猛撞彻底停稳后偶尔触发，绝不打断弹跳</div></div>
         <label class="ios-switch"><input type="checkbox" id="sw-impact" /><span class="track"></span></label>
       </div>
       <div class="row">
@@ -233,8 +341,12 @@
       </div>
     </div>
 
-    <div class="section-label">陪伴与系统联动</div>
+    <div class="section-label">陪伴与音效</div>
     <div class="card">
+      <div class="row">
+        <div class="row-main"><div class="row-title">柔和互动音效</div><div class="row-sub">弹跳、吃小鱼干、拍球与逗猫棒轻柔合成音效</div></div>
+        <label class="ios-switch"><input type="checkbox" id="sw-sound" /><span class="track"></span></label>
+      </div>
       <div class="row">
         <div class="row-main"><div class="row-title">Antigravity 细腻工作气泡</div><div class="row-sub">零 Token 感知正在读/改的文件与命令</div></div>
         <label class="ios-switch"><input type="checkbox" id="sw-work" /><span class="track"></span></label>
@@ -244,7 +356,7 @@
         <label class="ios-switch"><input type="checkbox" id="sw-music" /><span class="track"></span></label>
       </div>
       <div class="row">
-        <div class="row-main"><div class="row-title">哈基米表情包配图</div><div class="row-sub">在完工、报错和互动气泡里附带专属表情包</div></div>
+        <div class="row-main"><div class="row-title">专属表情包配图</div><div class="row-sub">在完工、报错和互动气泡里附带角色专属表情包</div></div>
         <label class="ios-switch"><input type="checkbox" id="sw-meme" /><span class="track"></span></label>
       </div>
       <div class="row">
@@ -262,7 +374,7 @@
       <div class="row">
         <div class="row-main">
           <div class="row-title">自定义角色扩展目录</div>
-          <div class="row-sub" id="pack-summary">已加载 1 套角色包</div>
+          <div class="row-sub" id="pack-summary">已加载 2 套角色包</div>
         </div>
         <div style="display:flex;gap:6px;">
           <button class="pill-btn" id="btn-reload-packs">刷新</button>
@@ -272,7 +384,7 @@
     </div>
 
     <div class="footer-note">
-      物理与透明动画管线致谢 PC2005-cloud/dsh-pet（MIT）<br />
+      物理、透明动画管线及内置大肥鱼素材致谢 PC2005-cloud/dsh-pet（MIT）<br />
       100% 本地离线运行 · 零 Token · 本机联动端口 17340
     </div>
   </div>
@@ -283,9 +395,20 @@
   'use strict';
   let state = await window.hakimiAPI.getFullState();
 
+  function cleanPackName(pack) {
+    if (!pack || !pack.name) return '';
+    return String(pack.name).replace(/（默认）|\(默认\)/g, '').trim() || pack.id;
+  }
+
   function render() {
     const { config, petPacks } = state;
     document.documentElement.setAttribute('data-theme', config.theme === 'dark' ? 'dark' : 'light');
+
+    // Preset segmented control highlight
+    const activePreset = config.physicsPreset || 'classic';
+    document.querySelectorAll('#preset-seg .seg-btn').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.preset === activePreset);
+    });
 
     // Sliders & toggles
     document.getElementById('sl-gravity').value = config.physics.gravity;
@@ -298,30 +421,48 @@
     document.getElementById('sw-ceiling').checked = Boolean(config.physics.ceilingBounce);
     document.getElementById('sw-collision').checked = Boolean(config.physics.petCollision);
     document.getElementById('sw-impact').checked = Boolean(config.physics.impactAnimEnabled);
+    document.getElementById('sw-sound').checked = config.soundEnabled !== false;
     document.getElementById('sw-work').checked = Boolean(config.workStatusEnabled);
     document.getElementById('sw-music').checked = Boolean(config.musicReact);
     document.getElementById('sw-meme').checked = Boolean(config.memeBubblesEnabled);
     document.getElementById('sw-ct').checked = Boolean(config.clickThrough);
     document.getElementById('sw-autostart').checked = Boolean(config.autoStart);
 
-    const packNames = Object.values(petPacks).map((p) => p.name);
+    const packsArr = Object.values(petPacks || {});
+    const packNames = packsArr.map((p) => cleanPackName(p));
     document.getElementById('pack-summary').textContent = `已加载 ${packNames.length} 套：${packNames.join('、')}`;
+
+    // Show/hide dsh summon buttons gracefully if dsh pack is present
+    const hasDsh = Boolean(petPacks && petPacks.dsh);
+    document.getElementById('act-summon-dsh').style.display = hasDsh ? 'inline-flex' : 'none';
+    document.getElementById('act-summon-duo').style.display = hasDsh ? 'inline-flex' : 'none';
 
     const listEl = document.getElementById('pet-list');
     listEl.innerHTML = '';
     config.pets.forEach((p) => {
       const wrap = document.createElement('div');
       wrap.className = 'pet-item';
+      const chipsHtml = packsArr
+        .map((pk) => {
+          const isAct = pk.id === p.packId ? ' active' : '';
+          return `<button class="pack-chip${isAct}" data-switch-pet="${p.id}" data-switch-pack="${pk.id}">${cleanPackName(pk)}</button>`;
+        })
+        .join('');
+
       wrap.innerHTML = `
         <div class="pet-top">
           <div>
             <div class="pet-name">${p.name}</div>
-            <div class="pet-meta">${(petPacks[p.packId]?.name || p.packId)} · ${p.sleeping ? '熟睡中' : '活动中'}</div>
+            <div class="pet-meta">${cleanPackName(petPacks[p.packId]) || p.packId} · ${p.sleeping ? '熟睡中' : '活动中'}</div>
           </div>
           <div class="pet-actions">
             <button class="pill-btn" data-sleep="${p.id}">${p.sleeping ? '叫醒' : '哄睡'}</button>
             ${config.pets.length > 1 ? `<button class="pill-btn danger" data-del="${p.id}">移除</button>` : ''}
           </div>
+        </div>
+        <div class="pack-pills">
+          <span class="pack-label">主角</span>
+          ${chipsHtml}
         </div>
         <div style="display:flex;align-items:center;gap:10px;">
           <span style="font-size:12px;color:var(--sub);width:36px;">大小</span>
@@ -336,7 +477,16 @@
       btn.onclick = () => window.hakimiAPI.toggleSleep(btn.dataset.sleep);
     });
     listEl.querySelectorAll('[data-del]').forEach((btn) => {
-      btn.onclick = async () => { state = await window.hakimiAPI.removePet(btn.dataset.del); render(); };
+      btn.onclick = async () => {
+        state = await window.hakimiAPI.removePet(btn.dataset.del);
+        render();
+      };
+    });
+    listEl.querySelectorAll('[data-switch-pet]').forEach((btn) => {
+      btn.onclick = async () => {
+        state = await window.hakimiAPI.switchPetPack(btn.dataset.switchPet, btn.dataset.switchPack);
+        render();
+      };
     });
     listEl.querySelectorAll('[data-size]').forEach((sl) => {
       sl.oninput = () => {
@@ -352,15 +502,34 @@
     state = await window.hakimiAPI.updateConfig({ theme: next });
     render();
   };
+
+  // Interactive toys
   document.getElementById('act-wand').onclick = () => window.hakimiAPI.triggerToy('wand');
   document.getElementById('act-fish').onclick = () => window.hakimiAPI.triggerToy('fish');
-  document.getElementById('act-sleep').onclick = () => {
-    state.config.pets.forEach((p) => window.hakimiAPI.toggleSleep(p.id));
+  document.getElementById('act-ball').onclick = () => window.hakimiAPI.triggerToy('ball');
+  document.getElementById('act-clear').onclick = () => window.hakimiAPI.triggerToy('clear');
+
+  // Dual protagonists summon
+  document.getElementById('act-summon-dsh').onclick = async () => {
+    state = await window.hakimiAPI.spawnPet('dsh');
+    render();
   };
-  document.getElementById('act-add').onclick = async () => {
+  document.getElementById('act-summon-duo').onclick = async () => {
+    state = await window.hakimiAPI.summonDuo();
+    render();
+  };
+  document.getElementById('act-summon-hakimi').onclick = async () => {
     state = await window.hakimiAPI.spawnPet('hakimi');
     render();
   };
+
+  // Physics preset segmented control
+  document.querySelectorAll('#preset-seg .seg-btn').forEach((btn) => {
+    btn.onclick = async () => {
+      state = await window.hakimiAPI.applyPhysicsPreset(btn.dataset.preset);
+      render();
+    };
+  });
 
   const bindRange = (id, valId, key, fmt) => {
     const el = document.getElementById(id);
@@ -368,27 +537,56 @@
       const v = Number(el.value);
       document.getElementById(valId).textContent = fmt(v);
       state = await window.hakimiAPI.updatePhysics({ [key]: v });
+      document.querySelectorAll('#preset-seg .seg-btn').forEach((btn) => btn.classList.remove('active'));
     };
   };
   bindRange('sl-gravity', 'val-gravity', 'gravity', (v) => String(v));
   bindRange('sl-restitution', 'val-restitution', 'restitution', (v) => v.toFixed(2));
   bindRange('sl-power', 'val-power', 'throwPower', (v) => v.toFixed(1) + '×');
 
-  document.getElementById('sw-ceiling').onchange = async (e) => { state = await window.hakimiAPI.updatePhysics({ ceilingBounce: e.target.checked }); };
-  document.getElementById('sw-collision').onchange = async (e) => { state = await window.hakimiAPI.updatePhysics({ petCollision: e.target.checked }); };
-  document.getElementById('sw-impact').onchange = async (e) => { state = await window.hakimiAPI.updatePhysics({ impactAnimEnabled: e.target.checked }); };
-  document.getElementById('btn-reset-phys').onclick = async () => { state = await window.hakimiAPI.resetPhysics(); render(); };
+  document.getElementById('sw-ceiling').onchange = async (e) => {
+    state = await window.hakimiAPI.updatePhysics({ ceilingBounce: e.target.checked });
+  };
+  document.getElementById('sw-collision').onchange = async (e) => {
+    state = await window.hakimiAPI.updatePhysics({ petCollision: e.target.checked });
+  };
+  document.getElementById('sw-impact').onchange = async (e) => {
+    state = await window.hakimiAPI.updatePhysics({ impactAnimEnabled: e.target.checked });
+  };
+  document.getElementById('btn-reset-phys').onclick = async () => {
+    state = await window.hakimiAPI.resetPhysics();
+    render();
+  };
 
-  document.getElementById('sw-work').onchange = async (e) => { state = await window.hakimiAPI.updateConfig({ workStatusEnabled: e.target.checked }); };
-  document.getElementById('sw-music').onchange = async (e) => { state = await window.hakimiAPI.updateConfig({ musicReact: e.target.checked }); };
-  document.getElementById('sw-meme').onchange = async (e) => { state = await window.hakimiAPI.updateConfig({ memeBubblesEnabled: e.target.checked }); };
-  document.getElementById('sw-ct').onchange = async (e) => { state = await window.hakimiAPI.updateConfig({ clickThrough: e.target.checked }); };
-  document.getElementById('sw-autostart').onchange = async (e) => { state = await window.hakimiAPI.updateConfig({ autoStart: e.target.checked }); };
+  document.getElementById('sw-sound').onchange = async (e) => {
+    state = await window.hakimiAPI.updateConfig({ soundEnabled: e.target.checked });
+  };
+  document.getElementById('sw-work').onchange = async (e) => {
+    state = await window.hakimiAPI.updateConfig({ workStatusEnabled: e.target.checked });
+  };
+  document.getElementById('sw-music').onchange = async (e) => {
+    state = await window.hakimiAPI.updateConfig({ musicReact: e.target.checked });
+  };
+  document.getElementById('sw-meme').onchange = async (e) => {
+    state = await window.hakimiAPI.updateConfig({ memeBubblesEnabled: e.target.checked });
+  };
+  document.getElementById('sw-ct').onchange = async (e) => {
+    state = await window.hakimiAPI.updateConfig({ clickThrough: e.target.checked });
+  };
+  document.getElementById('sw-autostart').onchange = async (e) => {
+    state = await window.hakimiAPI.updateConfig({ autoStart: e.target.checked });
+  };
 
   document.getElementById('btn-open-packs').onclick = () => window.hakimiAPI.openPetPackFolder();
-  document.getElementById('btn-reload-packs').onclick = async () => { state = await window.hakimiAPI.reloadPetPacks(); render(); };
+  document.getElementById('btn-reload-packs').onclick = async () => {
+    state = await window.hakimiAPI.reloadPetPacks();
+    render();
+  };
 
-  window.hakimiAPI.onConfigUpdate((next) => { state = { ...state, ...next }; render(); });
+  window.hakimiAPI.onConfigUpdate((next) => {
+    state = { ...state, ...next };
+    render();
+  });
   render();
 })();
 </script>

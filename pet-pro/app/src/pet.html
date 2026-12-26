@@ -10,6 +10,7 @@
     --ios-text: #1c1c1e;
     --ios-sub: #636366;
     --ios-accent: #007aff;
+    --ios-danger: #ff3b30;
     --ios-sep: rgba(60, 60, 67, 0.12);
     --ios-shadow: 0 8px 24px rgba(0, 0, 0, 0.10);
   }
@@ -18,6 +19,7 @@
     --ios-text: #f2f2f7;
     --ios-sub: #aeaeb2;
     --ios-accent: #0a84ff;
+    --ios-danger: #ff453a;
     --ios-sep: rgba(255, 255, 255, 0.12);
     --ios-shadow: 0 10px 28px rgba(0, 0, 0, 0.40);
   }
@@ -34,11 +36,11 @@
     overflow: visible;
   }
 
-  /* Apple iOS clean floating bubble above head */
+  /* Apple iOS clean floating bubble above head (anchored to #stage top-center) */
   #bubble {
     position: absolute;
     left: 50%;
-    transform: translateX(-50%) translateY(6px);
+    transform: translate(-50%, calc(-100% + 6px));
     opacity: 0;
     pointer-events: none;
     max-width: 248px;
@@ -60,7 +62,7 @@
   }
   #bubble.show {
     opacity: 1;
-    transform: translateX(-50%) translateY(0);
+    transform: translate(-50%, -100%);
   }
   #bubble::after {
     content: "";
@@ -120,7 +122,7 @@
     z-index: 25;
   }
 
-  /* Floating particles (music notes, hearts) */
+  /* Floating particles (music notes, hearts, sparkles) */
   #fx-layer {
     position: absolute;
     inset: 0;
@@ -144,35 +146,47 @@
   #ctx-menu {
     position: absolute;
     display: none;
-    min-width: 164px;
+    min-width: 176px;
     background: var(--ios-bg);
     color: var(--ios-text);
     border-radius: 14px;
-    padding: 6px;
+    padding: 5px;
     box-shadow: 0 12px 32px rgba(0, 0, 0, 0.16);
     z-index: 50;
     pointer-events: auto;
-    backdrop-filter: blur(18px);
+    backdrop-filter: blur(20px) saturate(180%);
+    -webkit-backdrop-filter: blur(20px) saturate(180%);
   }
   #ctx-menu.open { display: block; }
   .ctx-item {
     display: flex;
     align-items: center;
-    gap: 9px;
+    gap: 8px;
     width: 100%;
     border: none;
     background: transparent;
     color: var(--ios-text);
-    font-size: 13px;
+    font-size: 12.5px;
     font-weight: 500;
-    padding: 7px 10px;
+    padding: 6px 10px;
     border-radius: 9px;
     cursor: pointer;
     text-align: left;
+    white-space: nowrap;
   }
   .ctx-item:hover { background: rgba(0, 122, 255, 0.12); color: var(--ios-accent); }
+  .ctx-item.danger:hover { background: rgba(255, 59, 48, 0.12); color: var(--ios-danger); }
   .ctx-sep { height: 1px; background: var(--ios-sep); margin: 4px 8px; }
-  .ctx-item svg { width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
+  .ctx-item svg {
+    width: 14px;
+    height: 14px;
+    stroke: currentColor;
+    fill: none;
+    stroke-width: 1.9;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    flex-shrink: 0;
+  }
 </style>
 </head>
 <body>
@@ -199,23 +213,42 @@
     </button>
     <button class="ctx-item" data-act="fish">
       <svg viewBox="0 0 24 24"><path d="M6.5 12c.94-3.46 4.94-6 8.5-6 3.56 0 6.06 2.54 7 6-.94 3.47-3.44 6-7 6s-7.56-2.53-8.5-6Z"/><path d="M18 12v.5"/><path d="M16 17.93a9.77 9.77 0 0 1 0-11.86"/><path d="M7 10.67C7 8 5.58 5.97 2.73 5.5c-1 1.5-1 5 .23 6.5-1.24 1.5-1.24 5-.23 6.5C5.58 18.03 7 16 7 13.33"/></svg>
-      <span>喂小鱼干 (F)</span>
+      <span>手拿小鱼干 (F)</span>
     </button>
+    <button class="ctx-item" data-act="ball">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M5.6 5.6c3.2 2.2 3.2 10.6 0 12.8"/><path d="M18.4 5.6c-3.2 2.2-3.2 10.6 0 12.8"/></svg>
+      <span>丢弹跳球 (B)</span>
+    </button>
+    <button class="ctx-item danger" data-act="clear-toys">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>
+      <span>一键收起玩具 (Esc)</span>
+    </button>
+    <div class="ctx-sep"></div>
     <button class="ctx-item" data-act="meme">
       <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/></svg>
       <span>来张表情包 (M)</span>
     </button>
-    <div class="ctx-sep"></div>
-    <button class="ctx-item" data-act="add">
-      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="16"/><line x1="8" y1="12" x2="16" y2="12"/></svg>
-      <span>多开一只互撞</span>
+    <button class="ctx-item" data-act="switch-pack">
+      <svg viewBox="0 0 24 24"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+      <span id="ctx-switch-label">切换主角</span>
     </button>
+    <button class="ctx-item" data-act="summon-dsh">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="16"/><line x1="8" y1="12" x2="16" y2="12"/></svg>
+      <span>召唤大肥鱼</span>
+    </button>
+    <button class="ctx-item" data-act="summon-hakimi">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="16"/><line x1="8" y1="12" x2="16" y2="12"/></svg>
+      <span>召唤哈基米</span>
+    </button>
+    <div class="ctx-sep"></div>
     <button class="ctx-item" data-act="settings">
       <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
       <span>控制卡片与设置</span>
     </button>
   </div>
 </div>
+<script src="./physics.js"></script>
+<script src="./sound.js"></script>
 <script src="./pet-renderer.js"></script>
 </body>
 </html>
