@@ -12,6 +12,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
+using System.Web.Script.Serialization;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
@@ -640,6 +641,7 @@ namespace HakimiPet
             _propsOverlay = new PetPropsOverlay();
             _audioMeter = new SystemAudioMeter();
             InstallKeyboardHook();
+            SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
 
             _clock.Start();
             _lastTime = _clock.Elapsed.TotalSeconds;
@@ -832,9 +834,10 @@ namespace HakimiPet
 
         private void SaveConfig()
         {
+            string tmpPath = _configPath + "." + Process.GetCurrentProcess().Id + ".tmp";
             try
             {
-                File.WriteAllLines(_configPath, new string[] {
+                File.WriteAllLines(tmpPath, new string[] {
                     "skin=" + _skin,
                     "artStyle=" + _artStyle,
                     "patrolMode=" + _patrolMode,
@@ -849,6 +852,71 @@ namespace HakimiPet
                     "soundFx=" + _soundFx,
                     "affinityXp=" + _affinityXp
                 });
+                if (File.Exists(_configPath))
+                {
+                    File.Replace(tmpPath, _configPath, null);
+                }
+                else
+                {
+                    File.Move(tmpPath, _configPath);
+                }
+            }
+            catch { }
+            finally
+            {
+                try
+                {
+                    if (File.Exists(tmpPath)) File.Delete(tmpPath);
+                }
+                catch { }
+            }
+        }
+
+        private void OnDisplaySettingsChanged(object sender, EventArgs e)
+        {
+            try
+            {
+                if (IsHandleCreated && InvokeRequired)
+                {
+                    BeginInvoke((Action)ClampToVisibleScreens);
+                }
+                else
+                {
+                    ClampToVisibleScreens();
+                }
+            }
+            catch { }
+        }
+
+        private bool IsPointInAnyWorkingArea(float x, float y)
+        {
+            Point pt = new Point((int)Math.Round(x), (int)Math.Round(y));
+            foreach (Screen s in Screen.AllScreens)
+            {
+                if (s.WorkingArea.Contains(pt)) return true;
+            }
+            return false;
+        }
+
+        private void ClampToVisibleScreens()
+        {
+            try
+            {
+                Screen sc = Screen.FromPoint(new Point((int)Math.Round(_worldX), (int)Math.Round(_worldY)));
+                if (sc == null) sc = Screen.PrimaryScreen;
+                Rectangle wa = sc.WorkingArea;
+                if (_state == PetState.EdgePeek)
+                {
+                    _worldX = _edgePeekSide < 0 ? wa.Left + 26f * _dpiScale : wa.Right - 26f * _dpiScale;
+                    _worldY = Math.Max(wa.Top + 60f * _dpiScale, Math.Min(wa.Bottom, _worldY));
+                }
+                else
+                {
+                    float marginX = 32f * _dpiScale;
+                    _worldX = Math.Max(wa.Left + marginX, Math.Min(wa.Right - marginX, _worldX));
+                    _worldY = Math.Max(wa.Top + 60f * _dpiScale, Math.Min(wa.Bottom, _worldY));
+                }
+                _nextWindowScan = 0;
             }
             catch { }
         }
@@ -1795,6 +1863,19 @@ namespace HakimiPet
             catch { return false; }
         }
 
+        private void HidePetAndOverlay()
+        {
+            if (_isShowing)
+            {
+                _isShowing = false;
+                NativeMethods.ShowWindow(Handle, NativeMethods.SW_HIDE);
+            }
+            if (_propsOverlay != null)
+            {
+                _propsOverlay.HideOverlay();
+            }
+        }
+
         private void UpdateTargetRunway(double now)
         {
             if (now < _nextWindowScan) return;
@@ -1803,7 +1884,7 @@ namespace HakimiPet
             IntPtr fg = NativeMethods.GetForegroundWindow();
             if (IsForegroundFullscreen(fg) && _state != PetState.Dragging)
             {
-                if (_isShowing) { _isShowing = false; NativeMethods.ShowWindow(Handle, NativeMethods.SW_HIDE); }
+                HidePetAndOverlay();
                 return;
             }
 
@@ -1827,7 +1908,7 @@ namespace HakimiPet
 
             if (!shouldShow && _state != PetState.Dragging)
             {
-                if (_isShowing) { _isShowing = false; NativeMethods.ShowWindow(Handle, NativeMethods.SW_HIDE); }
+                HidePetAndOverlay();
                 return;
             }
 
@@ -1900,6 +1981,10 @@ namespace HakimiPet
                     _worldY = _runwayGroundY;
                 }
             }
+            else if (_state == PetState.EdgePeek && !IsPointInAnyWorkingArea(_worldX, _worldY))
+            {
+                ClampToVisibleScreens();
+            }
 
             if (!_isShowing)
             {
@@ -1931,18 +2016,20 @@ namespace HakimiPet
                 if (!File.Exists(_stateJsonPath)) return;
                 DateTime wt = File.GetLastWriteTimeUtc(_stateJsonPath);
                 if (wt <= _lastStateWriteUtc) return;
-                _lastStateWriteUtc = wt;
 
                 string raw = File.ReadAllText(_stateJsonPath, Encoding.UTF8);
-                Match mText = Regex.Match(raw, "\"text\"\\s*:\\s*\"([^\"]*)\"");
-                Match mEvt = Regex.Match(raw, "\"event\"\\s*:\\s*\"([^\"]+)\"");
-                Match mBusy = Regex.Match(raw, "\"busy\"\\s*:\\s*(true|false)");
-                Match mSilent = Regex.Match(raw, "\"silent\"\\s*:\\s*(true|false)");
+                JavaScriptSerializer serializer = new JavaScriptSerializer();
+                Dictionary<string, object> parsed = serializer.DeserializeObject(raw) as Dictionary<string, object>;
+                if (parsed == null) return;
 
-                string evt = mEvt.Success ? mEvt.Groups[1].Value : "";
-                string text = mText.Success ? Regex.Unescape(mText.Groups[1].Value) : "";
-                bool isBusy = mBusy.Success ? (mBusy.Groups[1].Value == "true") : (evt != "stop");
-                bool isSilent = mSilent.Success && mSilent.Groups[1].Value == "true";
+                // Update timestamp only after successful read and JSON parse so transient sharing conflicts retry next tick
+                _lastStateWriteUtc = wt;
+
+                object vEvt, vText, vBusy, vSilent;
+                string evt = (parsed.TryGetValue("event", out vEvt) && vEvt != null) ? Convert.ToString(vEvt) : "";
+                string text = (parsed.TryGetValue("text", out vText) && vText != null) ? Convert.ToString(vText) : "";
+                bool isBusy = (parsed.TryGetValue("busy", out vBusy) && vBusy is bool) ? (bool)vBusy : (evt != "stop");
+                bool isSilent = (parsed.TryGetValue("silent", out vSilent) && vSilent is bool) && (bool)vSilent;
 
                 _agyBusy = isBusy;
                 if (isBusy)
@@ -3089,6 +3176,7 @@ namespace HakimiPet
 
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
+            try { SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged; } catch { }
             if (_kbHookId != IntPtr.Zero) { NativeMethods.UnhookWindowsHookEx(_kbHookId); _kbHookId = IntPtr.Zero; }
             if (_timer != null) { _timer.Stop(); _timer.Dispose(); }
             if (_openPanelEvent != null) { _openPanelEvent.Dispose(); _openPanelEvent = null; }
@@ -3104,6 +3192,7 @@ namespace HakimiPet
             if (_tallPack != null) _tallPack.Dispose();
             if (_chibiPack != null) _chibiPack.Dispose();
             base.OnFormClosing(e);
+            Application.ExitThread();
         }
     }
 
@@ -3829,6 +3918,9 @@ namespace HakimiPet
     internal class PetPropsOverlay : Form
     {
         private bool _visible = false;
+        private Bitmap _cacheBmp;
+        private int _cacheW = 0;
+        private int _cacheH = 0;
 
         public PetPropsOverlay()
         {
@@ -3837,6 +3929,25 @@ namespace HakimiPet
             TopMost = true;
             StartPosition = FormStartPosition.Manual;
             Bounds = new Rectangle(-3000, -3000, 100, 100);
+        }
+
+        public void HideOverlay()
+        {
+            if (_visible && IsHandleCreated)
+            {
+                _visible = false;
+                NativeMethods.ShowWindow(Handle, NativeMethods.SW_HIDE);
+            }
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && _cacheBmp != null)
+            {
+                _cacheBmp.Dispose();
+                _cacheBmp = null;
+            }
+            base.Dispose(disposing);
         }
 
         protected override bool ShowWithoutActivation { get { return true; } }
@@ -3860,18 +3971,15 @@ namespace HakimiPet
             bool need = wandActive || (toys != null && toys.Count > 0);
             if (!need)
             {
-                if (_visible && IsHandleCreated)
-                {
-                    _visible = false;
-                    NativeMethods.ShowWindow(Handle, NativeMethods.SW_HIDE);
-                }
+                HideOverlay();
                 return;
             }
 
             if (!IsHandleCreated) CreateHandle();
-            Rectangle bounds = Screen.PrimaryScreen.Bounds;
+            Rectangle bounds = SystemInformation.VirtualScreen;
             int w = bounds.Width;
             int h = bounds.Height;
+            if (w <= 0 || h <= 0) return;
 
             if (!_visible)
             {
@@ -3879,10 +3987,19 @@ namespace HakimiPet
                 NativeMethods.ShowWindow(Handle, NativeMethods.SW_SHOWNOACTIVATE);
             }
 
-            using (Bitmap bmp = new Bitmap(w, h, PixelFormat.Format32bppArgb))
-            using (Graphics g = Graphics.FromImage(bmp))
+            if (_cacheBmp == null || _cacheW != w || _cacheH != h)
             {
+                if (_cacheBmp != null) _cacheBmp.Dispose();
+                _cacheBmp = new Bitmap(w, h, PixelFormat.Format32bppArgb);
+                _cacheW = w;
+                _cacheH = h;
+            }
+
+            using (Graphics g = Graphics.FromImage(_cacheBmp))
+            {
+                g.CompositingMode = CompositingMode.SourceCopy;
                 g.Clear(Color.Transparent);
+                g.CompositingMode = CompositingMode.SourceOver;
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 g.PixelOffsetMode = PixelOffsetMode.HighQuality;
 
@@ -3916,7 +4033,7 @@ namespace HakimiPet
                     DrawStarlightWand(g, cx, cy, dpi, phase);
                 }
 
-                PushBitmap(bmp, bounds.Left, bounds.Top, w, h);
+                PushBitmap(_cacheBmp, bounds.Left, bounds.Top, w, h);
             }
         }
 
@@ -4087,6 +4204,10 @@ namespace HakimiPet
         {
             [PreserveSig]
             int Activate(ref Guid iid, int dwClsCtx, IntPtr pActivationParams, [MarshalAs(UnmanagedType.IUnknown)] out object ppInterface);
+            [PreserveSig]
+            int OpenPropertyStore(int stgmAccess, out IntPtr ppProperties);
+            [PreserveSig]
+            int GetId([MarshalAs(UnmanagedType.LPWStr)] out string ppstrId);
         }
 
         [Guid("C02216F6-8C67-4B5B-9D00-D008E73E0064"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
@@ -4097,17 +4218,31 @@ namespace HakimiPet
         }
 
         private IAudioMeterInformation _meter;
+        private string _deviceId = null;
         private DateTime _nextInitUtc = DateTime.MinValue;
+        private DateTime _nextDeviceCheckUtc = DateTime.MinValue;
 
         public float GetPeakLevel()
         {
             try
             {
+                DateTime utcNow = DateTime.UtcNow;
+                if (_meter != null && utcNow >= _nextDeviceCheckUtc)
+                {
+                    _nextDeviceCheckUtc = utcNow.AddSeconds(2.5);
+                    string curId = QueryDefaultDeviceId();
+                    if (!string.Equals(curId, _deviceId, StringComparison.Ordinal))
+                    {
+                        ReleaseMeter();
+                        _nextInitUtc = DateTime.MinValue;
+                    }
+                }
                 if (_meter == null)
                 {
-                    if (DateTime.UtcNow < _nextInitUtc) return 0f;
-                    _nextInitUtc = DateTime.UtcNow.AddSeconds(5);
+                    if (utcNow < _nextInitUtc) return 0f;
+                    _nextInitUtc = utcNow.AddSeconds(5);
                     InitMeter();
+                    _nextDeviceCheckUtc = utcNow.AddSeconds(2.5);
                 }
                 if (_meter == null) return 0f;
                 float peak;
@@ -4126,6 +4261,28 @@ namespace HakimiPet
             }
         }
 
+        private string QueryDefaultDeviceId()
+        {
+            IMMDeviceEnumerator en = null;
+            IMMDevice dev = null;
+            try
+            {
+                en = (IMMDeviceEnumerator)(new MMDeviceEnumeratorCom());
+                if (en.GetDefaultAudioEndpoint(0, 1, out dev) == 0 && dev != null)
+                {
+                    string id;
+                    if (dev.GetId(out id) == 0) return id;
+                }
+            }
+            catch { }
+            finally
+            {
+                if (dev != null) try { Marshal.ReleaseComObject(dev); } catch { }
+                if (en != null) try { Marshal.ReleaseComObject(en); } catch { }
+            }
+            return null;
+        }
+
         private void InitMeter()
         {
             IMMDeviceEnumerator en = null;
@@ -4135,11 +4292,14 @@ namespace HakimiPet
                 en = (IMMDeviceEnumerator)(new MMDeviceEnumeratorCom());
                 if (en.GetDefaultAudioEndpoint(0, 1, out dev) == 0 && dev != null)
                 {
+                    string id;
+                    if (dev.GetId(out id) != 0) id = null;
                     Guid iid = typeof(IAudioMeterInformation).GUID;
                     object obj;
                     if (dev.Activate(ref iid, 23, IntPtr.Zero, out obj) == 0 && obj != null)
                     {
                         _meter = (IAudioMeterInformation)obj;
+                        _deviceId = id;
                     }
                 }
             }
@@ -4161,6 +4321,7 @@ namespace HakimiPet
                 try { Marshal.ReleaseComObject(_meter); } catch { }
                 _meter = null;
             }
+            _deviceId = null;
         }
 
         public void Dispose()
