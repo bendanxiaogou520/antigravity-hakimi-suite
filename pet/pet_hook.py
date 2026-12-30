@@ -2,14 +2,14 @@ import json
 import os
 import random
 import re
+import socket
 import sys
 import time
-import urllib.request
 from pathlib import Path
 
-STATE_PATH = Path(os.environ.get("HAKIMI_STATE_PATH") or (Path(os.environ.get("LOCALAPPDATA", ".")) / "HakimiPet" / "state.json"))
-TMP_PATH = STATE_PATH.with_suffix(".json.tmp")
-PRO_URL = "http://127.0.0.1:17340/work-status"
+STATE_PATH = Path(__file__).resolve().parent / "state.json"
+PRO_HOST = "127.0.0.1"
+PRO_PORT = 17340
 PHASE_SWITCH_GAP_SECONDS = 5.0
 SAME_PHASE_GAP_SECONDS = 16.0
 STOP_MIN_GAP_SECONDS = 3.0
@@ -101,17 +101,20 @@ def pick_stop_text(is_error: bool) -> str:
 
 
 def push_to_pro(payload: dict) -> None:
-    """Best-effort fast local push to HakimiPet Pro v4.0 (200ms timeout, never blocks)."""
+    """Ultra-fast raw socket HTTP POST to HakimiPet Pro v4.0 (40ms timeout, zero urllib import)."""
     try:
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-        req = urllib.request.Request(
-            PRO_URL,
-            data=body,
-            headers={"Content-Type": "application/json"},
-            method="POST",
+        req = (
+            b"POST /work-status HTTP/1.1\r\n"
+            b"Host: 127.0.0.1:17340\r\n"
+            b"Content-Type: application/json\r\n"
+            + f"Content-Length: {len(body)}\r\n".encode("ascii")
+            + b"Connection: close\r\n\r\n"
+            + body
         )
-        with urllib.request.urlopen(req, timeout=0.2):
-            pass
+        with socket.create_connection((PRO_HOST, PRO_PORT), timeout=0.04) as sock:
+            sock.settimeout(0.04)
+            sock.sendall(req)
     except Exception:
         pass
 
@@ -180,15 +183,30 @@ def main():
         "last_bubble_ts": last_bubble_ts,
         "text": text,
     }
+    tmp_path = STATE_PATH.parent / f"state.json.{os.getpid()}.{random.randint(100000, 999999)}.tmp"
     try:
         STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
-        TMP_PATH.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
-        os.replace(TMP_PATH, STATE_PATH)
+        tmp_path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+        for attempt in range(4):
+            try:
+                os.replace(tmp_path, STATE_PATH)
+                break
+            except OSError:
+                if attempt == 3:
+                    raise
+                time.sleep(0.015 * (attempt + 1))
     except Exception:
         pass
+    finally:
+        try:
+            tmp_path.unlink(missing_ok=True)
+        except OSError:
+            pass
 
-    # Push live event to HakimiPet Pro v4.0 if running
-    push_to_pro(payload)
+    # Push live event to HakimiPet Pro v4.0 (skip redundant silent ticks within 2s)
+    prev_ts = float(prev.get("ts", 0.0) or 0.0)
+    if (not silent) or (event == "stop") or (now - prev_ts >= 2.0):
+        push_to_pro(payload)
 
 
 if __name__ == "__main__":
