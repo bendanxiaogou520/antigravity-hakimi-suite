@@ -8,8 +8,11 @@ import time
 from pathlib import Path
 
 STATE_PATH = Path(__file__).resolve().parent / "state.json"
+LOCK_PATH = STATE_PATH.parent / "state.lock"
+PRO_COOLDOWN_PATH = STATE_PATH.parent / ".pro_offline_ts"
 PRO_HOST = "127.0.0.1"
 PRO_PORT = 17340
+PRO_OFFLINE_COOLDOWN_SEC = 30.0
 PHASE_SWITCH_GAP_SECONDS = 5.0
 SAME_PHASE_GAP_SECONDS = 16.0
 STOP_MIN_GAP_SECONDS = 3.0
@@ -101,7 +104,16 @@ def pick_stop_text(is_error: bool) -> str:
 
 
 def push_to_pro(payload: dict) -> None:
-    """Ultra-fast raw socket HTTP POST to HakimiPet Pro v4.0 (40ms timeout, zero urllib import)."""
+    """Ultra-fast raw socket HTTP POST to HakimiPet Pro v4.0 with offline cooldown."""
+    now = time.time()
+    try:
+        if PRO_COOLDOWN_PATH.exists():
+            ts = float(PRO_COOLDOWN_PATH.read_text(encoding="utf-8").strip() or "0")
+            if now - ts < PRO_OFFLINE_COOLDOWN_SEC:
+                return
+    except Exception:
+        pass
+
     try:
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         req = (
@@ -115,8 +127,15 @@ def push_to_pro(payload: dict) -> None:
         with socket.create_connection((PRO_HOST, PRO_PORT), timeout=0.04) as sock:
             sock.settimeout(0.04)
             sock.sendall(req)
+        try:
+            PRO_COOLDOWN_PATH.unlink(missing_ok=True)
+        except OSError:
+            pass
     except Exception:
-        pass
+        try:
+            PRO_COOLDOWN_PATH.write_text(str(now), encoding="utf-8")
+        except Exception:
+            pass
 
 
 def main():
@@ -130,7 +149,7 @@ def main():
     tool_name = ""
     try:
         if not sys.stdin.isatty():
-            raw = sys.stdin.read().strip()
+            raw = sys.stdin.read(65536).strip()
             if raw:
                 parsed = json.loads(raw)
                 if isinstance(parsed, dict):
@@ -145,63 +164,95 @@ def main():
         pass
 
     now = time.time()
-    prev = load_prev_state()
-    last_bubble_ts = float(prev.get("last_bubble_ts", 0.0) or 0.0)
-    prev_phase = str(prev.get("phase", "") or "")
+    STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
 
-    if event == "stop":
-        busy = False
-        is_error = bool(data.get("error") or data.get("is_error"))
-        phase = "error" if is_error else "success"
-        if now - last_bubble_ts >= STOP_MIN_GAP_SECONDS:
-            text = pick_stop_text(is_error)
-            last_bubble_ts = now
-            silent = False
-        else:
-            text = ""
-            silent = True
-    else:
-        busy = True
-        target = extract_target_name(data)
-        phase, phrases = classify_tool(tool_name, target)
-        candidate = random.choice(phrases)
-        min_gap = PHASE_SWITCH_GAP_SECONDS if (phase != prev_phase or phase == "ask" or target) else SAME_PHASE_GAP_SECONDS
-        if now - last_bubble_ts >= min_gap:
-            text = candidate
-            last_bubble_ts = now
-            silent = False
-        else:
-            text = ""
-            silent = True
-
-    payload = {
-        "ts": now,
-        "event": event,
-        "phase": phase,
-        "busy": busy,
-        "silent": silent,
-        "last_bubble_ts": last_bubble_ts,
-        "text": text,
-    }
-    tmp_path = STATE_PATH.parent / f"state.json.{os.getpid()}.{random.randint(100000, 999999)}.tmp"
+    # Short file lock around read-modify-write so parallel hooks never race
+    lock_fh = None
+    locked = False
     try:
-        STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
-        tmp_path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
-        for attempt in range(4):
+        import msvcrt
+        lock_fh = open(LOCK_PATH, "a+b")
+        for _ in range(6):
             try:
-                os.replace(tmp_path, STATE_PATH)
+                lock_fh.seek(0)
+                msvcrt.locking(lock_fh.fileno(), msvcrt.LK_NBLCK, 1)
+                locked = True
                 break
             except OSError:
-                if attempt == 3:
-                    raise
-                time.sleep(0.015 * (attempt + 1))
+                time.sleep(0.01)
     except Exception:
         pass
-    finally:
+
+    try:
+        prev = load_prev_state()
+        last_bubble_ts = float(prev.get("last_bubble_ts", 0.0) or 0.0)
+        prev_phase = str(prev.get("phase", "") or "")
+
+        if event == "stop":
+            busy = False
+            is_error = bool(data.get("error") or data.get("is_error"))
+            phase = "error" if is_error else "success"
+            if now - last_bubble_ts >= STOP_MIN_GAP_SECONDS:
+                text = pick_stop_text(is_error)
+                last_bubble_ts = now
+                silent = False
+            else:
+                text = ""
+                silent = True
+        else:
+            busy = True
+            target = extract_target_name(data)
+            phase, phrases = classify_tool(tool_name, target)
+            candidate = random.choice(phrases)
+            min_gap = PHASE_SWITCH_GAP_SECONDS if (phase != prev_phase or phase == "ask" or target) else SAME_PHASE_GAP_SECONDS
+            if now - last_bubble_ts >= min_gap:
+                text = candidate
+                last_bubble_ts = now
+                silent = False
+            else:
+                text = ""
+                silent = True
+
+        payload = {
+            "ts": now,
+            "event": event,
+            "phase": phase,
+            "busy": busy,
+            "silent": silent,
+            "last_bubble_ts": last_bubble_ts,
+            "text": text,
+        }
+        tmp_path = STATE_PATH.parent / f"state.json.{os.getpid()}.{random.randint(100000, 999999)}.tmp"
         try:
-            tmp_path.unlink(missing_ok=True)
-        except OSError:
+            tmp_path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+            for attempt in range(4):
+                try:
+                    os.replace(tmp_path, STATE_PATH)
+                    break
+                except OSError:
+                    if attempt == 3:
+                        raise
+                    time.sleep(0.015 * (attempt + 1))
+        except Exception:
             pass
+        finally:
+            try:
+                tmp_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+    finally:
+        if lock_fh is not None:
+            if locked:
+                try:
+                    import msvcrt
+                    lock_fh.seek(0)
+                    msvcrt.locking(lock_fh.fileno(), msvcrt.LK_UNLCK, 1)
+                except Exception:
+                    pass
+            try:
+                lock_fh.close()
+            except Exception:
+                pass
 
     # Push live event to HakimiPet Pro v4.0 (skip redundant silent ticks within 2s)
     prev_ts = float(prev.get("ts", 0.0) or 0.0)

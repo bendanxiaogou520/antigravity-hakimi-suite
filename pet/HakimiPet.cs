@@ -99,6 +99,8 @@ namespace HakimiPet
         public const int WM_SYSKEYDOWN = 0x0104;
 
         public static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
+        public const uint SWP_NOSIZE = 0x0001;
+        public const uint SWP_NOMOVE = 0x0002;
         public const uint SWP_NOACTIVATE = 0x0010;
         public const uint SWP_SHOWWINDOW = 0x0040;
         public const uint SWP_NOSENDCHANGING = 0x0400;
@@ -642,6 +644,8 @@ namespace HakimiPet
             _audioMeter = new SystemAudioMeter();
             InstallKeyboardHook();
             SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
+            SystemEvents.PowerModeChanged += OnPowerModeChanged;
+            SystemEvents.SessionSwitch += OnSessionSwitch;
 
             _clock.Start();
             _lastTime = _clock.Elapsed.TotalSeconds;
@@ -720,6 +724,11 @@ namespace HakimiPet
         {
             try
             {
+                if (_kbHookId != IntPtr.Zero)
+                {
+                    try { NativeMethods.UnhookWindowsHookEx(_kbHookId); } catch { }
+                    _kbHookId = IntPtr.Zero;
+                }
                 _kbProc = KeyboardHookCallback;
                 using (Process curProc = Process.GetCurrentProcess())
                 using (ProcessModule curMod = curProc.MainModule)
@@ -750,7 +759,7 @@ namespace HakimiPet
                     lock (_keyLock)
                     {
                         _keyTicks.Enqueue(nowTick);
-                        while (_keyTicks.Count > 0 && unchecked(nowTick - _keyTicks.Peek()) > 1000)
+                        while (_keyTicks.Count > 0 && unchecked(nowTick - _keyTicks.Peek()) > 6000)
                         {
                             _keyTicks.Dequeue();
                         }
@@ -762,15 +771,7 @@ namespace HakimiPet
 
         private int GetKeysPerSecond()
         {
-            int nowTick = Environment.TickCount;
-            lock (_keyLock)
-            {
-                while (_keyTicks.Count > 0 && unchecked(nowTick - _keyTicks.Peek()) > 1000)
-                {
-                    _keyTicks.Dequeue();
-                }
-                return _keyTicks.Count;
-            }
+            return GetRecentKeyCount(1000);
         }
 
         private void LogError(string where, Exception ex)
@@ -785,12 +786,18 @@ namespace HakimiPet
             catch { }
         }
 
+        private static readonly int _cachedPid = ResolveCurrentPid();
+        private static int ResolveCurrentPid()
+        {
+            using (Process p = Process.GetCurrentProcess()) return p.Id;
+        }
+
         private void LoadConfig()
         {
             try
             {
                 if (!File.Exists(_configPath)) return;
-                foreach (string raw in File.ReadAllLines(_configPath))
+                foreach (string raw in File.ReadAllLines(_configPath, Encoding.UTF8))
                 {
                     string line = raw.Trim();
                     if (line.Length == 0 || line.StartsWith("#")) continue;
@@ -816,8 +823,8 @@ namespace HakimiPet
                         else if (string.Equals(v, "AntigravityOnly", StringComparison.OrdinalIgnoreCase)) _patrolMode = PatrolMode.AntigravityOnly;
                         else _patrolMode = PatrolMode.SmartDual;
                     }
-                    else if (k == "offsetX" && int.TryParse(v, out iv)) _offsetX = iv;
-                    else if (k == "offsetY" && int.TryParse(v, out iv)) _offsetY = iv;
+                    else if (k == "offsetX" && int.TryParse(v, out iv)) _offsetX = Math.Max(-300, Math.Min(300, iv));
+                    else if (k == "offsetY" && int.TryParse(v, out iv)) _offsetY = Math.Max(-200, Math.Min(200, iv));
                     else if (k == "petScale" && float.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out fv))
                         _petScale = Math.Max(0.6f, Math.Min(1.6f, fv));
                     else if (k == "clickThrough" && bool.TryParse(v, out bv)) _clickThrough = bv;
@@ -834,66 +841,124 @@ namespace HakimiPet
 
         private void SaveConfig()
         {
-            string tmpPath = _configPath + "." + Process.GetCurrentProcess().Id + ".tmp";
-            try
-            {
-                File.WriteAllLines(tmpPath, new string[] {
-                    "skin=" + _skin,
-                    "artStyle=" + _artStyle,
-                    "patrolMode=" + _patrolMode,
-                    "offsetX=" + _offsetX,
-                    "offsetY=" + _offsetY,
-                    "petScale=" + _petScale.ToString("0.00", CultureInfo.InvariantCulture),
-                    "clickThrough=" + _clickThrough,
-                    "typingReact=" + _typingReact,
-                    "careBubble=" + _careBubble,
-                    "autoStart=" + _autoStart,
-                    "musicReact=" + _musicReact,
-                    "soundFx=" + _soundFx,
-                    "affinityXp=" + _affinityXp
-                });
-                if (File.Exists(_configPath))
-                {
-                    File.Replace(tmpPath, _configPath, null);
-                }
-                else
-                {
-                    File.Move(tmpPath, _configPath);
-                }
-            }
-            catch { }
-            finally
+            string tmpPath = _configPath + "." + _cachedPid + ".tmp";
+            string[] lines = new string[] {
+                "skin=" + _skin,
+                "artStyle=" + _artStyle,
+                "patrolMode=" + _patrolMode,
+                "offsetX=" + _offsetX,
+                "offsetY=" + _offsetY,
+                "petScale=" + _petScale.ToString("0.00", CultureInfo.InvariantCulture),
+                "clickThrough=" + _clickThrough,
+                "typingReact=" + _typingReact,
+                "careBubble=" + _careBubble,
+                "autoStart=" + _autoStart,
+                "musicReact=" + _musicReact,
+                "soundFx=" + _soundFx,
+                "affinityXp=" + _affinityXp
+            };
+            Exception lastEx = null;
+            for (int attempt = 0; attempt < 3; attempt++)
             {
                 try
                 {
-                    if (File.Exists(tmpPath)) File.Delete(tmpPath);
+                    File.WriteAllLines(tmpPath, lines, Encoding.UTF8);
+                    if (File.Exists(_configPath))
+                    {
+                        File.Replace(tmpPath, _configPath, null);
+                    }
+                    else
+                    {
+                        File.Move(tmpPath, _configPath);
+                    }
+                    lastEx = null;
+                    break;
                 }
-                catch { }
+                catch (Exception ex)
+                {
+                    lastEx = ex;
+                    Thread.Sleep(25 * (attempt + 1));
+                }
+                finally
+                {
+                    try { if (File.Exists(tmpPath)) File.Delete(tmpPath); } catch { }
+                }
             }
+            if (lastEx != null) LogError("SaveConfig", lastEx);
         }
 
         private void OnDisplaySettingsChanged(object sender, EventArgs e)
         {
+            InvokeOnUiSafe(ClampToVisibleScreens);
+        }
+
+        private void OnPowerModeChanged(object sender, PowerModeChangedEventArgs e)
+        {
+            if (e.Mode == PowerModes.Resume)
+            {
+                InvokeOnUiSafe(HandleSystemWakeOrUnlock);
+            }
+        }
+
+        private void OnSessionSwitch(object sender, SessionSwitchEventArgs e)
+        {
+            if (e.Reason == SessionSwitchReason.SessionUnlock || e.Reason == SessionSwitchReason.ConsoleConnect)
+            {
+                InvokeOnUiSafe(HandleSystemWakeOrUnlock);
+            }
+        }
+
+        private void InvokeOnUiSafe(Action act)
+        {
             try
             {
+                if (IsDisposed) return;
                 if (IsHandleCreated && InvokeRequired)
                 {
-                    BeginInvoke((Action)ClampToVisibleScreens);
+                    BeginInvoke(act);
                 }
                 else
                 {
-                    ClampToVisibleScreens();
+                    act();
                 }
             }
             catch { }
         }
 
+        private void HandleSystemWakeOrUnlock()
+        {
+            try
+            {
+                InstallKeyboardHook();
+                ClampToVisibleScreens();
+                if (_isShowing && IsHandleCreated)
+                {
+                    NativeMethods.SetWindowPos(
+                        Handle, NativeMethods.HWND_TOPMOST, 0, 0, 0, 0,
+                        NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOACTIVATE | NativeMethods.SWP_SHOWWINDOW);
+                }
+            }
+            catch { }
+        }
+
+        protected override void WndProc(ref Message m)
+        {
+            const int WM_DPICHANGED = 0x02E0;
+            if (m.Msg == WM_DPICHANGED)
+            {
+                _nextWindowScan = 0;
+            }
+            base.WndProc(ref m);
+        }
+
         private bool IsPointInAnyWorkingArea(float x, float y)
         {
-            Point pt = new Point((int)Math.Round(x), (int)Math.Round(y));
+            int px = (int)Math.Round(x);
+            int py = (int)Math.Round(y);
             foreach (Screen s in Screen.AllScreens)
             {
-                if (s.WorkingArea.Contains(pt)) return true;
+                Rectangle wa = s.WorkingArea;
+                if (px >= wa.Left && px <= wa.Right && py >= wa.Top && py <= wa.Bottom) return true;
             }
             return false;
         }
@@ -905,16 +970,26 @@ namespace HakimiPet
                 Screen sc = Screen.FromPoint(new Point((int)Math.Round(_worldX), (int)Math.Round(_worldY)));
                 if (sc == null) sc = Screen.PrimaryScreen;
                 Rectangle wa = sc.WorkingArea;
+                try
+                {
+                    if (IsHandleCreated)
+                    {
+                        uint dpi = NativeMethods.GetDpiForWindow(Handle);
+                        if (dpi > 0) _dpiScale = dpi / 96.0f;
+                    }
+                }
+                catch { }
                 if (_state == PetState.EdgePeek)
                 {
                     _worldX = _edgePeekSide < 0 ? wa.Left + 26f * _dpiScale : wa.Right - 26f * _dpiScale;
-                    _worldY = Math.Max(wa.Top + 60f * _dpiScale, Math.Min(wa.Bottom, _worldY));
+                    _worldY = Math.Max(wa.Top + 60f * _dpiScale, Math.Min(wa.Bottom - 1f, _worldY));
                 }
                 else
                 {
                     float marginX = 32f * _dpiScale;
                     _worldX = Math.Max(wa.Left + marginX, Math.Min(wa.Right - marginX, _worldX));
-                    _worldY = Math.Max(wa.Top + 60f * _dpiScale, Math.Min(wa.Bottom, _worldY));
+                    _worldY = Math.Max(wa.Top + 60f * _dpiScale, Math.Min(wa.Bottom - 1f, _worldY));
+                    _targetX = Math.Max(wa.Left + marginX, Math.Min(wa.Right - marginX, _targetX));
                 }
                 _nextWindowScan = 0;
             }
@@ -1846,6 +1921,8 @@ namespace HakimiPet
             if (fg == IntPtr.Zero || fg == Handle) return false;
             try
             {
+                if (!NativeMethods.IsWindowVisible(fg) || NativeMethods.IsIconic(fg)) return false;
+
                 StringBuilder sb = new StringBuilder(64);
                 NativeMethods.GetClassName(fg, sb, sb.Capacity);
                 string cls = sb.ToString();
@@ -1854,8 +1931,12 @@ namespace HakimiPet
 
                 NativeMethods.RECT rc;
                 if (!NativeMethods.GetWindowRect(fg, out rc)) return false;
-                Screen sc = Screen.FromHandle(fg);
-                Rectangle b = sc.Bounds;
+                Screen fgScreen = Screen.FromHandle(fg);
+                Screen petScreen = Screen.FromPoint(new Point((int)Math.Round(_worldX), (int)Math.Round(_worldY)));
+                if (fgScreen != null && petScreen != null && !string.Equals(fgScreen.DeviceName, petScreen.DeviceName, StringComparison.OrdinalIgnoreCase))
+                    return false;
+
+                Rectangle b = fgScreen.Bounds;
                 // True fullscreen covers entire monitor bounds within 2px tolerance
                 return (rc.Left <= b.Left + 2 && rc.Top <= b.Top + 2 &&
                         rc.Right >= b.Right - 2 && rc.Bottom >= b.Bottom - 2);
@@ -1933,14 +2014,15 @@ namespace HakimiPet
             }
             else
             {
-                Screen sc = Screen.PrimaryScreen;
+                Screen sc = IsPointInAnyWorkingArea(_worldX, _worldY)
+                    ? Screen.FromPoint(new Point((int)Math.Round(_worldX), (int)Math.Round(_worldY)))
+                    : Screen.PrimaryScreen;
+                if (sc == null) sc = Screen.PrimaryScreen;
                 Rectangle wa = sc.WorkingArea;
                 try
                 {
-                    using (Graphics g = Graphics.FromHwnd(IntPtr.Zero))
-                    {
-                        _dpiScale = g.DpiX > 0 ? g.DpiX / 96.0f : 1.0f;
-                    }
+                    uint dpi = IsHandleCreated ? NativeMethods.GetDpiForWindow(Handle) : 96;
+                    _dpiScale = dpi > 0 ? dpi / 96.0f : 1.0f;
                 }
                 catch { _dpiScale = 1.0f; }
 
@@ -1989,7 +2071,9 @@ namespace HakimiPet
             if (!_isShowing)
             {
                 _isShowing = true;
-                NativeMethods.ShowWindow(Handle, NativeMethods.SW_SHOWNOACTIVATE);
+                NativeMethods.SetWindowPos(
+                    Handle, NativeMethods.HWND_TOPMOST, 0, 0, 0, 0,
+                    NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOACTIVATE | NativeMethods.SWP_SHOWWINDOW);
             }
         }
 
@@ -2017,7 +2101,12 @@ namespace HakimiPet
                 DateTime wt = File.GetLastWriteTimeUtc(_stateJsonPath);
                 if (wt <= _lastStateWriteUtc) return;
 
-                string raw = File.ReadAllText(_stateJsonPath, Encoding.UTF8);
+                string raw;
+                using (FileStream fs = new FileStream(_stateJsonPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                using (StreamReader sr = new StreamReader(fs, Encoding.UTF8))
+                {
+                    raw = sr.ReadToEnd();
+                }
                 JavaScriptSerializer serializer = new JavaScriptSerializer();
                 Dictionary<string, object> parsed = serializer.DeserializeObject(raw) as Dictionary<string, object>;
                 if (parsed == null) return;
@@ -2867,6 +2956,27 @@ namespace HakimiPet
             }
         }
 
+        private Bitmap _frameBmp;
+        private int _frameBmpW;
+        private int _frameBmpH;
+        private readonly Dictionary<string, Font> _fontCache = new Dictionary<string, Font>();
+
+        private Font GetCachedFont(string family, float pxSize, FontStyle style)
+        {
+            int rounded = Math.Max(7, (int)Math.Round(pxSize));
+            string key = family + "|" + rounded + "|" + (int)style;
+            Font f;
+            if (_fontCache.TryGetValue(key, out f)) return f;
+            if (_fontCache.Count > 64)
+            {
+                foreach (Font old in _fontCache.Values) { try { old.Dispose(); } catch { } }
+                _fontCache.Clear();
+            }
+            f = new Font(family, rounded, style, GraphicsUnit.Pixel);
+            _fontCache[key] = f;
+            return f;
+        }
+
         private void RenderAndPosition()
         {
             if (_winW <= 0 || _winH <= 0) return;
@@ -2877,10 +2987,20 @@ namespace HakimiPet
             _winX = (int)Math.Round(_worldX - localFeetX);
             _winY = (int)Math.Round(_worldY - localFeetY);
 
-            using (Bitmap bmp = new Bitmap(_winW, _winH, PixelFormat.Format32bppArgb))
+            if (_frameBmp == null || _frameBmpW != _winW || _frameBmpH != _winH)
+            {
+                if (_frameBmp != null) _frameBmp.Dispose();
+                _frameBmp = new Bitmap(_winW, _winH, PixelFormat.Format32bppArgb);
+                _frameBmpW = _winW;
+                _frameBmpH = _winH;
+            }
+
+            Bitmap bmp = _frameBmp;
             using (Graphics g = Graphics.FromImage(bmp))
             {
+                g.CompositingMode = CompositingMode.SourceCopy;
                 g.Clear(Color.Transparent);
+                g.CompositingMode = CompositingMode.SourceOver;
                 g.InterpolationMode = InterpolationMode.HighQualityBicubic;
                 g.SmoothingMode = SmoothingMode.HighQuality;
                 g.PixelOffsetMode = PixelOffsetMode.HighQuality;
@@ -3034,7 +3154,7 @@ namespace HakimiPet
                     float alphaWave = t < 0.25f ? (t / 0.25f) : (1f - (t - 0.25f) / 0.75f);
                     int a = Math.Max(0, Math.Min(195, (int)(alphaWave * 190)));
                     float fontSize = z.Size * (0.75f + t * 0.50f);
-                    using (Font f = new Font("Segoe UI", Math.Max(7f, fontSize), FontStyle.Bold, GraphicsUnit.Pixel))
+                    Font f = GetCachedFont("Segoe UI", Math.Max(7f, fontSize), FontStyle.Bold);
                     using (SolidBrush zb = new SolidBrush(Color.FromArgb(a, 148, 163, 184)))
                     {
                         g.DrawString("z", f, zb, localFeetX + z.X, localFeetY + z.Y);
@@ -3047,7 +3167,7 @@ namespace HakimiPet
                     float t = mn.Life / mn.MaxLife;
                     float alphaWave = t < 0.20f ? (t / 0.20f) : (1f - (t - 0.20f) / 0.80f);
                     int a = Math.Max(0, Math.Min(235, (int)(alphaWave * mn.Color.A)));
-                    using (Font mf = new Font("Segoe UI Symbol", Math.Max(9f, mn.Size), FontStyle.Bold, GraphicsUnit.Pixel))
+                    Font mf = GetCachedFont("Segoe UI Symbol", Math.Max(9f, mn.Size), FontStyle.Bold);
                     using (SolidBrush mb = new SolidBrush(Color.FromArgb(a, mn.Color.R, mn.Color.G, mn.Color.B)))
                     {
                         g.DrawString(mn.Glyph, mf, mb, localFeetX + mn.X, localFeetY + mn.Y);
@@ -3078,7 +3198,7 @@ namespace HakimiPet
                     int txA = (int)(232 * fade);
 
                     float fontPx = (isMini ? 13f : 12f) * _dpiScale;
-                    using (Font bf = new Font("Microsoft YaHei UI", fontPx, isMini ? FontStyle.Bold : FontStyle.Regular, GraphicsUnit.Pixel))
+                    Font bf = GetCachedFont("Microsoft YaHei UI", fontPx, isMini ? FontStyle.Bold : FontStyle.Regular);
                     {
                         SizeF ts = g.MeasureString(_bubbleText, bf);
                         float padX = (isMini ? 8f : 12f) * _dpiScale;
@@ -3177,8 +3297,13 @@ namespace HakimiPet
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
             try { SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged; } catch { }
+            try { SystemEvents.PowerModeChanged -= OnPowerModeChanged; } catch { }
+            try { SystemEvents.SessionSwitch -= OnSessionSwitch; } catch { }
             if (_kbHookId != IntPtr.Zero) { NativeMethods.UnhookWindowsHookEx(_kbHookId); _kbHookId = IntPtr.Zero; }
             if (_timer != null) { _timer.Stop(); _timer.Dispose(); }
+            if (_frameBmp != null) { _frameBmp.Dispose(); _frameBmp = null; }
+            foreach (Font cf in _fontCache.Values) { try { cf.Dispose(); } catch { } }
+            _fontCache.Clear();
             if (_openPanelEvent != null) { _openPanelEvent.Dispose(); _openPanelEvent = null; }
             if (_panel != null) { _panel.Dispose(); _panel = null; }
             if (_propsOverlay != null) { _propsOverlay.Dispose(); _propsOverlay = null; }
@@ -3938,6 +4063,13 @@ namespace HakimiPet
                 _visible = false;
                 NativeMethods.ShowWindow(Handle, NativeMethods.SW_HIDE);
             }
+            if (_cacheBmp != null)
+            {
+                _cacheBmp.Dispose();
+                _cacheBmp = null;
+                _cacheW = 0;
+                _cacheH = 0;
+            }
         }
 
         protected override void Dispose(bool disposing)
@@ -4343,9 +4475,16 @@ namespace HakimiPet
         public static void PlayCrunch() { PlayBytes(CrunchWav); }
         public static void PlayLevelUp() { PlayBytes(LevelUpWav); }
 
+        private static int _playingFlag = 0;
+        private static int _lastPlayTick = 0;
+
         private static void PlayBytes(byte[] wav)
         {
             if (wav == null || wav.Length == 0) return;
+            int now = Environment.TickCount;
+            if (unchecked(now - _lastPlayTick) < 60) return;
+            if (Interlocked.CompareExchange(ref _playingFlag, 1, 0) != 0) return;
+            _lastPlayTick = now;
             ThreadPool.QueueUserWorkItem(delegate
             {
                 try
@@ -4357,6 +4496,10 @@ namespace HakimiPet
                     }
                 }
                 catch { }
+                finally
+                {
+                    Interlocked.Exchange(ref _playingFlag, 0);
+                }
             });
         }
 
