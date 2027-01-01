@@ -199,6 +199,14 @@
     }
   });
 
+  window.addEventListener('blur', () => {
+    if (fishDown) {
+      fishDown = false;
+      fishTrail = [];
+      updateBodyCursor();
+    }
+  });
+
   function spawnThrownFish(x, y, vx, vy) {
     fishes.push({
       id: nextFishId++,
@@ -764,7 +772,7 @@
       }
       alive.push(p);
     }
-    particles = alive;
+    particles = alive.length > 200 ? alive.slice(-200) : alive;
   }
 
   function step(now) {

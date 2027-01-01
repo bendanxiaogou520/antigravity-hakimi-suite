@@ -127,15 +127,25 @@ def push_to_pro(payload: dict) -> None:
         with socket.create_connection((PRO_HOST, PRO_PORT), timeout=0.04) as sock:
             sock.settimeout(0.04)
             sock.sendall(req)
+            try:
+                sock.shutdown(socket.SHUT_WR)
+                sock.recv(128)
+            except Exception:
+                pass
         try:
             PRO_COOLDOWN_PATH.unlink(missing_ok=True)
         except OSError:
             pass
     except Exception:
+        tmp_cd = PRO_COOLDOWN_PATH.parent / f".pro_offline_ts.{os.getpid()}.{random.randint(1000, 9999)}.tmp"
         try:
-            PRO_COOLDOWN_PATH.write_text(str(now), encoding="utf-8")
+            tmp_cd.write_text(str(now), encoding="utf-8")
+            os.replace(tmp_cd, PRO_COOLDOWN_PATH)
         except Exception:
-            pass
+            try:
+                tmp_cd.unlink(missing_ok=True)
+            except OSError:
+                pass
 
 
 def main():
@@ -183,6 +193,9 @@ def main():
     except Exception:
         pass
 
+    prev = {}
+    silent = True
+    payload = None
     try:
         prev = load_prev_state()
         last_bubble_ts = float(prev.get("last_bubble_ts", 0.0) or 0.0)
@@ -255,9 +268,10 @@ def main():
                 pass
 
     # Push live event to HakimiPet Pro v4.0 (skip redundant silent ticks within 2s)
-    prev_ts = float(prev.get("ts", 0.0) or 0.0)
-    if (not silent) or (event == "stop") or (now - prev_ts >= 2.0):
-        push_to_pro(payload)
+    if payload is not None:
+        prev_ts = float(prev.get("ts", 0.0) or 0.0)
+        if (not silent) or (event == "stop") or (now - prev_ts >= 2.0):
+            push_to_pro(payload)
 
 
 if __name__ == "__main__":

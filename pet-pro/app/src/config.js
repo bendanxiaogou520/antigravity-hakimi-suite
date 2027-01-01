@@ -432,6 +432,9 @@ function loadConfig() {
         }
       }
 
+      const validPets = Array.isArray(raw.pets)
+        ? raw.pets.filter((p) => p && typeof p === 'object' && typeof p.id === 'string' && p.id.trim())
+        : [];
       const merged = {
         ...DEFAULT_CONFIG,
         ...raw,
@@ -439,7 +442,7 @@ function loadConfig() {
         soundEnabled: raw.soundEnabled !== undefined ? Boolean(raw.soundEnabled) : DEFAULT_CONFIG.soundEnabled,
         physicsPreset: presetId,
         physics: { ...DEFAULT_PHYSICS, ...rawPhys },
-        pets: Array.isArray(raw.pets) && raw.pets.length ? raw.pets : DEFAULT_CONFIG.pets.map((p) => ({ ...p })),
+        pets: validPets.length ? validPets : DEFAULT_CONFIG.pets.map((p) => ({ ...p })),
       };
 
       if (isLegacy) {
@@ -449,6 +452,12 @@ function loadConfig() {
     }
   } catch (err) {
     console.error('[config] load failed, using defaults:', err.message);
+    try {
+      if (fs.existsSync(CONFIG_PATH)) {
+        const bak = `${CONFIG_PATH}.corrupt.${Date.now()}.bak`;
+        fs.copyFileSync(CONFIG_PATH, bak);
+      }
+    } catch (_) {}
   }
   const fresh = JSON.parse(JSON.stringify(DEFAULT_CONFIG));
   saveConfig(fresh);
@@ -457,9 +466,34 @@ function loadConfig() {
 
 function saveConfig(cfg) {
   ensureDirs();
-  const tmp = CONFIG_PATH + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify(cfg, null, 2), 'utf8');
-  fs.renameSync(tmp, CONFIG_PATH);
+  const tmp = `${CONFIG_PATH}.${process.pid}.${Date.now()}.${Math.floor(Math.random() * 1e6)}.tmp`;
+  const data = JSON.stringify(cfg, null, 2);
+  try {
+    fs.writeFileSync(tmp, data, 'utf8');
+    let renamed = false;
+    for (let attempt = 0; attempt < 4; attempt++) {
+      try {
+        fs.renameSync(tmp, CONFIG_PATH);
+        renamed = true;
+        break;
+      } catch (err) {
+        if (attempt === 3) {
+          // Fallback: direct write if antivirus/sync briefly locks rename
+          fs.writeFileSync(CONFIG_PATH, data, 'utf8');
+          renamed = true;
+        }
+      }
+    }
+    if (!renamed) {
+      fs.writeFileSync(CONFIG_PATH, data, 'utf8');
+    }
+  } catch (err) {
+    console.error('[config] save failed:', err.message);
+  } finally {
+    try {
+      if (fs.existsSync(tmp)) fs.unlinkSync(tmp);
+    } catch (_) {}
+  }
 }
 
 /**

@@ -10,6 +10,7 @@ const {
   nativeImage,
   shell,
   globalShortcut,
+  powerMonitor,
 } = require('electron');
 const path = require('path');
 const fs = require('fs');
@@ -126,6 +127,9 @@ let tray = null;
 let rebuildTrayMenuFn = null;
 let httpServer = null;
 let audioProc = null;
+let audioRestartTimer = null;
+let collisionTimer = null;
+let isQuitting = false;
 let lastWorkStatus = { busy: false, phase: 'idle', text: '', ts: 0 };
 
 function createEmptyToyState() {
@@ -853,11 +857,17 @@ function applyAutoStart(enable) {
 
 // Multi-pet elastic collision broker (runs at 60Hz when >=2 pets exist)
 function startCollisionBroker() {
+  if (collisionTimer) return;
   const cooldowns = new Map();
-  setInterval(() => {
+  collisionTimer = setInterval(() => {
     if (!config.physics.petCollision || petStates.size < 2) return;
     const ids = [...petStates.keys()];
     const now = Date.now();
+    if (cooldowns.size > 64) {
+      for (const [k, exp] of cooldowns.entries()) {
+        if (exp <= now) cooldowns.delete(k);
+      }
+    }
     for (let i = 0; i < ids.length; i++) {
       for (let j = i + 1; j < ids.length; j++) {
         const idA = ids[i];
@@ -898,15 +908,33 @@ function startCollisionBroker() {
 }
 
 // Native Windows Core Audio peak monitor (zero microphone, loopback speaker level only)
+function stopAudioMeter() {
+  if (audioRestartTimer) {
+    clearTimeout(audioRestartTimer);
+    audioRestartTimer = null;
+  }
+  if (audioProc) {
+    const proc = audioProc;
+    audioProc = null;
+    try {
+      proc.kill();
+    } catch (_) {}
+  }
+}
+
 function startAudioMeter() {
+  if (isQuitting || !config.musicReact) return;
+  if (audioProc) return;
   const exe = path.join(APP_ROOT, 'tools', 'AudioMeterHelper.exe');
   if (!fs.existsSync(exe)) return;
   try {
-    audioProc = spawn(exe, [], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
+    const proc = spawn(exe, [], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
+    audioProc = proc;
     let buf = '';
-    audioProc.stdout.on('data', (chunk) => {
+    proc.stdout.on('data', (chunk) => {
       if (!config.musicReact) return;
       buf += chunk.toString('utf8');
+      if (buf.length > 8192) buf = buf.slice(-1024);
       const lines = buf.split(/\r?\n/);
       buf = lines.pop() || '';
       const last = lines[lines.length - 1];
@@ -918,8 +946,17 @@ function startAudioMeter() {
         }
       }
     });
-    audioProc.on('exit', () => {
-      audioProc = null;
+    proc.on('error', () => {
+      if (audioProc === proc) audioProc = null;
+    });
+    proc.on('exit', () => {
+      if (audioProc === proc) audioProc = null;
+      if (!isQuitting && config.musicReact && !audioRestartTimer) {
+        audioRestartTimer = setTimeout(() => {
+          audioRestartTimer = null;
+          startAudioMeter();
+        }, 4000);
+      }
     });
   } catch (e) {
     console.warn('[audio] helper start failed:', e.message);
@@ -954,11 +991,22 @@ function startLocalHttpApi() {
         req.url === '/toy')
     ) {
       let body = '';
+      let aborted = false;
+      req.on('error', () => {
+        aborted = true;
+      });
       req.on('data', (c) => {
+        if (aborted) return;
         body += c;
-        if (body.length > 65536) req.destroy();
+        if (body.length > 65536) {
+          aborted = true;
+          res.statusCode = 413;
+          res.end(JSON.stringify({ ok: false, error: 'payload_too_large' }));
+          req.destroy();
+        }
       });
       req.on('end', () => {
+        if (aborted) return;
         try {
           const data = JSON.parse(body || '{}');
           if (req.url === '/work-status') {
@@ -1191,6 +1239,10 @@ function setupIpc() {
         }
       }
     }
+    if (patch.musicReact !== undefined) {
+      if (config.musicReact) startAudioMeter();
+      else stopAudioMeter();
+    }
     broadcastConfig();
     return { config, petPacks };
   });
@@ -1293,8 +1345,8 @@ app.whenReady().then(() => {
   startAudioMeter();
   startLocalHttpApi();
 
-  // Keep pet, toy overlay and HUD windows aligned on display resolution/DPI changes
-  screen.on('display-metrics-changed', () => {
+  // Keep pet, toy overlay and HUD windows aligned on display resolution/DPI/monitor changes
+  const syncDisplayLayout = () => {
     const primary = screen.getPrimaryDisplay();
     broadcastCommand('*', { type: 'work-area', workArea: primary.workArea });
     if (toyWin && !toyWin.isDestroyed()) {
@@ -1304,10 +1356,48 @@ app.whenReady().then(() => {
       const pos = getToyHudPosition();
       toyHudWin.setBounds({ x: pos.x, y: pos.y, width: TOY_HUD_W, height: TOY_HUD_H }, false);
     }
-  });
+  };
+  screen.on('display-metrics-changed', syncDisplayLayout);
+  screen.on('display-added', syncDisplayLayout);
+  screen.on('display-removed', syncDisplayLayout);
+
+  // Sleep / Lock-Screen / Resume recovery (topmost Z-order, cursor poller, audio meter, display bounds)
+  const onSuspendOrLock = () => {
+    if (cursorPollTimer) {
+      clearInterval(cursorPollTimer);
+      cursorPollTimer = null;
+    }
+    stopAudioMeter();
+  };
+  const onResumeOrUnlock = () => {
+    setTimeout(() => {
+      if (isQuitting) return;
+      syncDisplayLayout();
+      for (const win of petWindows.values()) {
+        if (!win.isDestroyed() && win.isVisible()) {
+          win.setAlwaysOnTop(true, 'screen-saver');
+          win.setSkipTaskbar(true);
+        }
+      }
+      if (toyWin && !toyWin.isDestroyed() && toyWin.isVisible()) {
+        toyWin.setAlwaysOnTop(true, 'screen-saver');
+      }
+      if (toyHudWin && !toyHudWin.isDestroyed() && toyHudWin.isVisible()) {
+        toyHudWin.setAlwaysOnTop(true, 'screen-saver');
+        toyHudWin.moveTop();
+      }
+      syncCursorPoller(Boolean(activeToyState.wandActive || activeToyState.fishHoldActive));
+      if (config.musicReact) startAudioMeter();
+    }, 500);
+  };
+  powerMonitor.on('suspend', onSuspendOrLock);
+  powerMonitor.on('lock-screen', onSuspendOrLock);
+  powerMonitor.on('resume', onResumeOrUnlock);
+  powerMonitor.on('unlock-screen', onResumeOrUnlock);
 });
 
 app.on('will-quit', () => {
+  isQuitting = true;
   try {
     globalShortcut.unregisterAll();
   } catch (_) {}
@@ -1315,9 +1405,15 @@ app.on('will-quit', () => {
     clearInterval(cursorPollTimer);
     cursorPollTimer = null;
   }
+  if (collisionTimer) {
+    clearInterval(collisionTimer);
+    collisionTimer = null;
+  }
+  stopAudioMeter();
 });
 
 app.on('before-quit', () => {
+  isQuitting = true;
   try {
     globalShortcut.unregisterAll();
   } catch (_) {}
@@ -1325,15 +1421,23 @@ app.on('before-quit', () => {
     clearInterval(cursorPollTimer);
     cursorPollTimer = null;
   }
-  if (audioProc) {
-    try {
-      audioProc.kill();
-    } catch (_) {}
+  if (collisionTimer) {
+    clearInterval(collisionTimer);
+    collisionTimer = null;
   }
+  stopAudioMeter();
   if (httpServer) {
     try {
+      if (typeof httpServer.closeAllConnections === 'function') httpServer.closeAllConnections();
       httpServer.close();
     } catch (_) {}
+    httpServer = null;
+  }
+  if (tray && !tray.isDestroyed()) {
+    try {
+      tray.destroy();
+    } catch (_) {}
+    tray = null;
   }
 });
 

@@ -64,6 +64,7 @@
   let hovered = false;
   let bubbleTimer = null;
   let dreamTimer = null;
+  let workWatchdogTimer = null;
   let walkTargetX = null;
   let dragOffsetX = 0;
   let dragOffsetY = 0;
@@ -317,11 +318,17 @@
     currentAnimLoop = loop;
     const url = fileUrl(pack.webmDir, animName, '.webm');
     standbyVid.onended = null;
+    standbyVid.onerror = null;
     standbyVid.loop = loop;
     standbyVid.src = url;
     standbyVid.currentTime = 0;
 
     let swapped = false;
+    const finishIfNeeded = () => {
+      if (!loop && onEnd && seq === playSeq) {
+        onEnd();
+      }
+    };
     const swapIn = () => {
       if (swapped || seq !== playSeq) return;
       swapped = true;
@@ -336,14 +343,24 @@
       if (!loop && onEnd) {
         activeVid.onended = () => {
           activeVid.onended = null;
-          if (seq === playSeq) onEnd();
+          finishIfNeeded();
         };
       }
     };
 
+    standbyVid.onerror = () => {
+      standbyVid.onerror = null;
+      if (seq === playSeq) finishIfNeeded();
+    };
+
     const p = standbyVid.play();
     if (p && p.then) {
-      p.then(swapIn).catch(() => swapIn());
+      p.then(swapIn).catch(() => {
+        swapIn();
+        if (!loop && onEnd && seq === playSeq) {
+          setTimeout(finishIfNeeded, 250);
+        }
+      });
     } else {
       swapIn();
     }
@@ -656,6 +673,20 @@
     if (menuOpen && !ctxMenu.contains(e.target)) closeMenu();
   });
 
+  window.addEventListener('blur', () => {
+    if (menuOpen) closeMenu();
+    if (mode === 'drag' || mode === 'slingshot') {
+      hitboxEl.classList.remove('dragging');
+      dragTrail = [];
+      if (mode === 'slingshot') {
+        mode = 'idle';
+        renderSlingshotLine();
+      }
+      settleOrDropToFloor();
+      updateMousePassthrough();
+    }
+  });
+
   function pickNextPackId() {
     const keys = Object.keys(petPacks);
     if (petCfg.packId === 'hakimi' && petPacks.dsh) return 'dsh';
@@ -860,6 +891,10 @@
       syncWindowPosition();
     } else if (cmd.type === 'work-area') {
       workArea = cmd.workArea;
+      const b = getBounds();
+      stageX = Math.max(b.minX, Math.min(b.maxX, stageX));
+      stageY = Math.max(b.minY, Math.min(b.maxY, stageY));
+      syncWindowPosition();
     } else if (cmd.type === 'set-pack') {
       if (cmd.pack) pack = cmd.pack;
       if (cmd.petCfg) petCfg = cmd.petCfg;
@@ -949,12 +984,20 @@
       else if (phase === 'error') meme = 'error';
       showBubble(st.text, st.busy ? 7500 : 5000, meme);
     }
+    if (workWatchdogTimer) {
+      clearTimeout(workWatchdogTimer);
+      workWatchdogTimer = null;
+    }
     if (st.busy) {
       const targetAnim = animMap[phase] || animMap.thinking;
       if (targetAnim && currentAnimName !== targetAnim) {
         mode = 'work';
         playClip(targetAnim, { loop: true });
       }
+      workWatchdogTimer = setTimeout(() => {
+        workWatchdogTimer = null;
+        if (mode === 'work') settleOrDropToFloor();
+      }, 25000);
     } else if (phase === 'success' || phase === 'error') {
       const targetAnim = animMap[phase];
       if (targetAnim) {
@@ -1263,6 +1306,11 @@
               const lastReq = fishEatReqCooldown.get(closestFish.id) || 0;
               if (now - lastReq > 350) {
                 fishEatReqCooldown.set(closestFish.id, now);
+                if (fishEatReqCooldown.size > 64) {
+                  for (const [k, t] of fishEatReqCooldown.entries()) {
+                    if (now - t > 10000) fishEatReqCooldown.delete(k);
+                  }
+                }
                 window.hakimiAPI.sendToyEvent?.({
                   type: 'eat-fish',
                   fishId: closestFish.id,
@@ -1366,6 +1414,11 @@
             const lastBat = ballBatCooldown.get(closestBall.id) || 0;
             if (closestBallDist < 66 && now - lastBat > 420) {
               ballBatCooldown.set(closestBall.id, now);
+              if (ballBatCooldown.size > 64) {
+                for (const [k, t] of ballBatCooldown.entries()) {
+                  if (now - t > 10000) ballBatCooldown.delete(k);
+                }
+              }
               // Aim toward teammate pet if known and far enough, else across desktop
               let dirX;
               if (
